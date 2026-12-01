@@ -678,29 +678,6 @@ function XPerl_Profiles_IsHoverMenuOpen()
 		and DropDownList1:IsShown()
 end
 
-function XPerl_Profiles_IsProfileMenuHovered(minimapBtn)
-	local f = GetMouseFocus()
-	while f do
-		if (minimapBtn and f == minimapBtn) then
-			return true
-		end
-		if (DropDownList1 and DropDownList1:IsShown() and f == DropDownList1) then
-			return true
-		end
-		if (DropDownList1 and DropDownList1:IsShown()) then
-			local parent = f:GetParent()
-			while parent do
-				if (parent == DropDownList1) then
-					return true
-				end
-				parent = parent:GetParent()
-			end
-		end
-		f = f:GetParent()
-	end
-	return false
-end
-
 function XPerl_Profiles_HideHoverMenu()
 	if (XPerl_Minimap_ProfilesDropdown and UIDROPDOWNMENU_OPEN_MENU == XPerl_Minimap_ProfilesDropdown) then
 		CloseDropDownMenus()
@@ -723,7 +700,7 @@ function XPerl_Profiles_ShowHoverMenu(anchor)
 	end
 
 	CloseDropDownMenus()
-	ToggleDropDownMenu(1, nil, XPerl_Minimap_ProfilesDropdown, anchor:GetName(), 0, -5)
+	ToggleDropDownMenu(1, nil, XPerl_Minimap_ProfilesDropdown, anchor, 0, -5)
 	return true
 end
 

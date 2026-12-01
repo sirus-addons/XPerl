@@ -113,6 +113,13 @@ local function GiveConfig()
 	conf = CurrentConfig()
 	XPerlDB = conf
 
+	if (conf.minimap.minimapPos == nil) then
+		conf.minimap.minimapPos = (180 - (conf.minimap.pos or 186)) % 360
+		conf.minimap.hide = not conf.minimap.enable
+		conf.minimap.pos, conf.minimap.radius, conf.minimap.enable = nil, nil, nil
+	end
+	LibStub("LibDBIcon-1.0"):Refresh("X-Perl UnitFrames", conf.minimap)
+
 	for k,v in pairs(ConfigRequesters) do
 		v(conf)
 	end
@@ -324,7 +331,9 @@ local function XPerl_RegisterLDB()
 				self.text = XPerl_Version
 			end
 			ldbSource.OnClick = XPerl_MinimapButton_OnClick
-			ldbSource.OnTooltipShow = function(tooltip) XPerl_MinimapButton_Details(tooltip, true) end
+			ldbSource.OnEnter = XPerl_MinimapButton_OnEnter
+			ldbSource.OnLeave = XPerl_MinimapButton_OnLeave
+			LibStub("LibDBIcon-1.0"):Register("X-Perl UnitFrames", ldbSource, conf.minimap)
 		end
 	end
 	XPerl_RegisterLDB = nil
@@ -398,7 +407,7 @@ function XPerl_Globals_OnEvent(self, event, ...)
 	elseif (event == "PLAYER_LOGIN") then
 		self:UnregisterEvent(event)
 		startupCheckSettings(self,event)
-		XPerl_MinimapButton_Init(XPerl_MinimapButton_Frame)
+		XPerl_MinimapButton_Init(LibStub("LibDBIcon-1.0"):GetMinimapButton("X-Perl UnitFrames"))
 		XPerl_Load_LQHLHC()			-- Load LibHealComm / LibQuickHealth
 
 	elseif (event == "PLAYER_ENTERING_WORLD") then

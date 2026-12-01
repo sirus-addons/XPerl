@@ -2222,8 +2222,7 @@ local function XPerl_Global_ConfigDefault(default)
 	default.showAFK		= 1				-- 2.2.4
 
 	default.minimap = {
-		pos		= 186,
-		enable		= 1,
+		minimapPos	= 354,
 	}
 
 	default.highlightDebuffs = {
