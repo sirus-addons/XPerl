@@ -885,7 +885,6 @@ end
 -- Minimap Icon
 function XPerl_MinimapButton_OnClick(self, button)
 	GameTooltip:Hide()
-	self.profileHoverLeave = nil
 	if (button == "LeftButton") then
 		if (XPerl_Profiles_HideHoverMenu) then
 			XPerl_Profiles_HideHoverMenu()
@@ -1067,7 +1066,6 @@ local xpStartupMemory = {}
 
 -- XPerl_MinimapButton_Init
 function XPerl_MinimapButton_Init(self)
-	self.time = 0
 	collectgarbage()
 	UpdateAddOnMemoryUsage()
 	local totalKB = 0
@@ -1078,59 +1076,9 @@ function XPerl_MinimapButton_Init(self)
 		end
 	end
 
-	XPerl_MinimapButton_UpdatePosition(self)
-
-	if (conf.minimap.enable) then
-		self:Show()
-	else
-		self:Hide()
-	end
-
 	self.UpdateTooltip = XPerl_MinimapButton_OnEnter
 
 	XPerl_MinimapButton_Init = nil
-end
-
--- XPerl_MinimapButton_UpdatePosition
-function XPerl_MinimapButton_UpdatePosition(self)
-	if (not conf.minimap.radius) then
-		conf.minimap.radius = 78
-	end
-	self:SetPoint(
-		"TOPLEFT",
-		"Minimap",
-		"TOPLEFT",
-		54 - (conf.minimap.radius * cos(conf.minimap.pos)),
-		(conf.minimap.radius * sin(conf.minimap.pos)) - 55
-	)
-end
-
--- XPerl_MinimapButton_Dragging
-function XPerl_MinimapButton_Dragging(self, elapsed)
-	local xpos,ypos = GetCursorPosition()
-	local xmin,ymin = Minimap:GetLeft(), Minimap:GetBottom()
-
-	xpos = xmin-xpos/UIParent:GetScale()+70
-	ypos = ypos/UIParent:GetScale()-ymin-70
-
-	if (IsAltKeyDown()) then
-		local radius = (xpos^2 + ypos^2)^0.5
-		if (radius < 78) then
-			radius = 78
-		end
-		if (radius > 148) then
-			radius = 148
-		end
-		conf.minimap.radius = radius
-		end
-
-	local angle = math.deg(math.atan2(ypos,xpos))
-	if (angle < 0) then
-		angle = angle + 360
-	end
-	conf.minimap.pos = angle
-
-	XPerl_MinimapButton_UpdatePosition(self)
 end
 
 -- DiffColour(diff, val)
@@ -1149,40 +1097,14 @@ local function DiffColour(val)
 	return format("|c00%02X%02X%02X", 255 * r, 255 * g, 255 * b)
 end
 
--- XPerl_MinimapButton_OnUpdate
-function XPerl_MinimapButton_OnUpdate(self, elapsed)
-	if (XPerl_Profiles_IsHoverMenuOpen and XPerl_Profiles_IsHoverMenuOpen()) then
-		if (XPerl_Profiles_IsProfileMenuHovered and XPerl_Profiles_IsProfileMenuHovered(self)) then
-			self.profileHoverLeave = 0
-			return
-		end
-		self.profileHoverLeave = (self.profileHoverLeave or 0) + elapsed
-		if (self.profileHoverLeave >= 0.3) then
-			self.profileHoverLeave = nil
-			if (XPerl_Profiles_HideHoverMenu) then
-				XPerl_Profiles_HideHoverMenu()
-			end
-			if (not self.dragging) then
-				self:SetScript("OnUpdate", nil)
-			end
-		end
-	elseif (not self.dragging) then
-		self:SetScript("OnUpdate", nil)
-	end
-end
-
 -- XPerl_MinimapButton_OnEnter
 function XPerl_MinimapButton_OnEnter(self)
-	if (self.dragging) then
-		return
-	end
-
-	self.profileHoverLeave = nil
 	XPerl_Tutorial(1)			-- Minimap Icon/Options
 
 	if (XPerl_Profiles_ShowHoverMenu and XPerl_Profiles_HasProfiles and XPerl_Profiles_HasProfiles()) then
 		GameTooltip:Hide()
 		XPerl_Profiles_ShowHoverMenu(self)
+		UIDropDownMenu_StopCounting(DropDownList1)
 	else
 		if (XPerl_Profiles_HideHoverMenu) then
 			XPerl_Profiles_HideHoverMenu()
@@ -1194,27 +1116,17 @@ end
 
 -- XPerl_MinimapButton_OnLeave
 function XPerl_MinimapButton_OnLeave(self)
-	if (not self.dragging) then
-		if (XPerl_Profiles_IsHoverMenuOpen and XPerl_Profiles_IsHoverMenuOpen()) then
-			self.profileHoverLeave = 0
-			self:SetScript("OnUpdate", XPerl_MinimapButton_OnUpdate)
-		else
-			self.profileHoverLeave = nil
-			if (not self.dragging) then
-				self:SetScript("OnUpdate", nil)
-			end
-		end
+	if (XPerl_Profiles_IsHoverMenuOpen and XPerl_Profiles_IsHoverMenuOpen()) then
+		DropDownList1.showTimer = 0.3
+		DropDownList1.isCounting = 1
 	end
 	GameTooltip:Hide()
 end
 
 -- XPerl_MinimapButton_Details
-function XPerl_MinimapButton_Details(tt, ldb)
+function XPerl_MinimapButton_Details(tt)
 	tt:SetText(XPerl_Version.." "..XPerl_GetRevision(), 1, 1, 1)
 	tt:AddLine(XPERL_MINIMAP_HELP1)
-	if (not ldb) then
-		tt:AddLine(XPERL_MINIMAP_HELP2)
-	end
 	if (UpdateAddOnMemoryUsage) then
 		if (IsAltKeyDown()) then
 			tt:AddLine(XPERL_MINIMAP_HELP6)

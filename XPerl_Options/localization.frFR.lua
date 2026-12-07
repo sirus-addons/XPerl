@@ -90,7 +90,7 @@ if (GetLocale() == "frFR") then
         XPERL_CONF_SELECTION_HIGHLIGHT			= "Choix de l'accentuation"
         XPERL_CONF_SELECTION_HIGHLIGHT_DESC     	= "Permettre L'accentuation de la vue choisie de l'unit\195\169e X-Perl"
         XPERL_CONF_MINIMAP_ICON				= "Ic\195\180ne de minimap"
-        XPERL_CONF_MINIMAP_ICON_DESC			= "Permettre l'ic\195\180ne de minimap (Clique droit sur l'ic\195\180ne pour la d\195\169placer)"
+        XPERL_CONF_MINIMAP_ICON_DESC			= "Permettre l'ic\195\180ne de minimap (Clique gauche et glisser l'ic\195\180ne pour la d\195\169placer)"
         XPERL_CONF_SAVEPERCHARACTER			= "Sauvegarde des r\195\169gl\195\162ges par perso"
         XPERL_CONF_SAVEPERCHARACTER_DESC		= "quand permis, des r\195\169glages seront sauv\195\169s sur des bases de perso s\195\169par\195\169e, au lieu de globalement"
         XPERL_CONF_HIGHLIGHTDEBUFFS			= "Accentuation des debuffs"

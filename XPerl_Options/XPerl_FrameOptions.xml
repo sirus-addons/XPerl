@@ -4583,17 +4583,22 @@
 						<Scripts>
 							<OnLoad>
 								XPerl_OptionsSetMyText(self, "XPERL_CONF_MINIMAP_ICON")
-								self.flashFrame = XPerl_MinimapButton_Frame
-								self.configBase = "XPerlDB.minimap"
-								self.configIndex = "enable"
 								self.configClick = function()
-											if (XPerlDB.minimap.enable) then
-												XPerl_MinimapButton_Frame:Show()
+											if (XPerlDB.minimap.hide) then
+												LibStub("LibDBIcon-1.0"):Hide("X-Perl UnitFrames")
 											else
-												XPerl_MinimapButton_Frame:Hide()
+												LibStub("LibDBIcon-1.0"):Show("X-Perl UnitFrames")
 											end
 										end
 							</OnLoad>
+							<OnShow>
+								self.flashFrame = LibStub("LibDBIcon-1.0"):GetMinimapButton("X-Perl UnitFrames")
+								self:SetChecked(not XPerlDB.minimap.hide)
+							</OnShow>
+							<OnClick>
+								XPerlDB.minimap.hide = not self:GetChecked()
+								self.configClick()
+							</OnClick>
 						</Scripts>
 					</CheckButton>
 
