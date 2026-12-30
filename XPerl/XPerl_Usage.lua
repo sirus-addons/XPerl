@@ -7,6 +7,10 @@ if (not XPerl_GetUsage) then
 local conf
 XPerl_RequestConfig(function(new) conf = new end, "$Revision: 384 $")
 
+local function UsageEnabled()
+	return conf and conf.tooltip and conf.tooltip.xperlInfo
+end
+
 XPerl_Usage = {}
 
 local new, del, copy = XPerl_GetReusableTable, XPerl_FreeTable, XPerl_CopyTable
@@ -130,7 +134,7 @@ function mod:ProcessXPerlMessage(sender, msg, channel)
 		end
 
 	elseif (msg == "S") then
-		if (channel == "WHISPER") then
+		if (channel == "WHISPER" and UsageEnabled()) then
 			-- Version only sent, so ask for rest
 			SendAddonMessage(XPERL_COMMS_PREFIX, "ASK", channel, sender)
 		end
@@ -247,7 +251,7 @@ end
 
 -- XPerl_UsageStartup
 function mod:PLAYER_ENTERING_WORLD()
-	if (conf.tooltip.xperlInfo) then			-- FOR TESTING
+	if (UsageEnabled()) then
 		-- If this cures taint problem, then put a frame mask over whole guild area and use MouseIsOver()
 		-- Check for nil for GUILDMEMBERS_TO_DISPLAY
 		if not (GUILDMEMBERS_TO_DISPLAY == nil) then 
@@ -329,6 +333,9 @@ local xpModList = {"XPerl", "XPerl_Player", "XPerl_PlayerPet", "XPerl_Target", "
 -- XPerl_SendModules
 mod.throttle = {}
 function mod:SendModules(chan, target)
+	if (not UsageEnabled()) then
+		return
+	end
 	if (not chan) then
 		if (IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) then
 			chan = "INSTANCE_CHAT"
@@ -395,7 +402,7 @@ end
 -- XPerl_GetUsage
 function XPerl_GetUsage(unitName, unitID)
 	local ver = XPerl_Usage[unitName]
-	if (not ver and XPerlTest) then
+	if (not ver and XPerlTest and UsageEnabled()) then
 		if (unitID and unitName ~= UNKNOWN and (UnitIsPlayer(unitID) and UnitFactionGroup("player") == UnitFactionGroup(unitID) and UnitIsConnected(unitID))) then
 			if (not mod.directQueries) then
 				mod.directQueries = {}
