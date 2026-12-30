@@ -1,5 +1,5 @@
 ## Interface: 50400
-## X-SIRUS-VERSION: 1
+## X-SIRUS-VERSION: 2
 ## Title: X-Perl |cffeda55fArcane Bars|r by |cFFFF8080Zek|r
 ## Title-ruRU: X-Perl |cffeda55fПолосы применений|r
 ## Title-zhCN: X-Perl |cffeda55f施法条|r
