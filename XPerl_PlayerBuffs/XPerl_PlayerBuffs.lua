@@ -10,6 +10,183 @@ local buffAlpha = 1
 local buffFadingOut
 local buffsUpdateFlag
 local cooldownConfigSaved
+local secureHeader
+local iconsByIndex = {}
+
+local function RequestUpdate()
+	buffsUpdateFlag = true
+end
+
+local function ShowEnchantTooltip(icon)
+	if conf.tooltip.enableBuffs and XPerl_TooltipModiferPressed(true) and (not conf.tooltip.hideInCombat or not InCombatLockdown()) then
+		GameTooltip:SetOwner(icon, "ANCHOR_BOTTOMRIGHT")
+		GameTooltip:SetInventoryItem("player", icon:GetID())
+	end
+end
+
+local function OnSecureEnter(button)
+	local icon = button.art
+	if icon and icon:IsVisible() then
+		if button:GetAttribute("target-slot") then
+			ShowEnchantTooltip(icon)
+		else
+			XPerl_Player_SetBuffTooltip(icon)
+		end
+	end
+end
+
+local function OnSecureClick(button, mouseButton)
+	if mouseButton == "LeftButton" and button.art and not button:GetAttribute("target-slot") then
+		XPerl_HiddenDebuffs_HandleClick(button.art, mouseButton)
+	end
+end
+
+local function AddSecureButton(header, key)
+	local button = CreateFrame("Button", nil, header, "SecureActionButtonTemplate")
+	button:Hide()
+	button:SetSize(32, 32)
+	button:RegisterForClicks("LeftButtonUp", "RightButtonDown", "RightButtonUp")
+	button:SetAttribute("unit", "player")
+	button:SetAttribute("type2", "cancelaura")
+	button:SetScript("OnEnter", OnSecureEnter)
+	button:SetScript("OnLeave", XPerl_PlayerTipHide)
+	button:SetScript("PostClick", OnSecureClick)
+	button.cover = CreateFrame("Frame", nil, button)
+	button.cover:SetAllPoints()
+	button.cover:EnableMouse(true)
+	button:HookScript("OnShow", RequestUpdate)
+	button:HookScript("OnHide", function(self)
+		self.art = nil
+		self.cover:Show()
+		RequestUpdate()
+	end)
+	header:SetAttribute(key, button)
+end
+
+local function SetupSecureHeader(self)
+	if not secureHeader then
+		local header = CreateFrame("Frame", "XPerl_PlayerSecureBuffs", self, "SecureAuraHeaderTemplate")
+		secureHeader = header
+		header:SetSize(32, 32)
+		header:SetAttribute("minWidth", 32)
+		header:SetAttribute("minHeight", 32)
+		header:SetAttribute("unit", "player")
+		header:SetAttribute("filter", "HELPFUL")
+		header:SetAttribute("template", "SecureFrameTemplate,Frame")
+		header:SetAttribute("separateOwn", 1)
+		header:SetAttribute("includeWeapons", 1)
+		for i = 1, 40 do
+			AddSecureButton(header, "child"..i)
+		end
+		AddSecureButton(header, "tempEnchant1")
+		AddSecureButton(header, "tempEnchant2")
+		header:HookScript("OnShow", RequestUpdate)
+		header:HookScript("OnHide", RequestUpdate)
+	end
+
+	local header = secureHeader
+	local size = pconf.buffs.size
+	local scale = size / 32
+	local columns = pconf.buffs.wrap and math.max(1, math.floor(self.buffSpacing.rowWidth / (size + 1))) or 42
+	local rows = pconf.buffs.wrap and (pconf.buffs.rows or 99) or 1
+	header.limit = columns * rows
+	header.columns = columns
+	header:SetScale(scale)
+	header:SetAttribute("point", self.TOPLEFT)
+	header:SetAttribute("xOffset", self.SPACING * 33)
+	header:SetAttribute("wrapAfter", columns)
+	header:SetAttribute("wrapYOffset", self.VSPACING * 33)
+	header:SetAttribute("maxWraps", rows)
+	local frame = self.buffFrame
+	local left, top = self:GetLeft(), self:GetTop()
+	local x = pconf.flip and frame:GetRight() or frame:GetLeft()
+	local y = pconf.buffs.above and frame:GetBottom() or frame:GetTop()
+	if not (left and top and x and y) then
+		header:Hide()
+		return
+	end
+	header:ClearAllPoints()
+	header:SetPoint(self.TOPLEFT, self, "TOPLEFT", (x - left) / scale, (y - top) / scale)
+	RegisterStateDriver(header, "visibility", "[vehicleui] hide; show")
+end
+
+local function BindSecureIcon(button, icon)
+	button.art = icon
+	if not icon then
+		button.cover:Show()
+		return
+	end
+	icon:EnableMouse(false)
+	icon:ClearAllPoints()
+	icon:SetAllPoints(button)
+	icon:Show()
+	button.cover:Hide()
+	if GameTooltip:IsOwned(icon) then
+		OnSecureEnter(button)
+	end
+end
+
+local function UpdateSecureIcons(self)
+	local header = secureHeader
+	local frame = self.buffFrame
+	if not header or not header:IsVisible() then
+		if frame.secureLayout then
+			frame.secureLayout = nil
+			for _, list in ipairs({frame.buff, frame.tempEnchant}) do
+				for _, icon in ipairs(list) do
+					icon:EnableMouse(true)
+				end
+			end
+		end
+		return
+	end
+	frame.secureLayout = true
+	wipe(iconsByIndex)
+	for i, icon in ipairs(frame.buff) do
+		if i <= self.perlBuffs and icon.buffSpellId then
+			iconsByIndex[icon:GetID()] = icon
+		else
+			icon:Hide()
+		end
+	end
+
+	local weapons = 0
+	for hand = 1, 2 do
+		local button = header:GetAttribute("tempEnchant"..hand)
+		local icon = frame.tempEnchant[hand]
+		if button:IsShown() and self.partyid == "player" and icon:IsShown() and icon:GetID() == button:GetAttribute("target-slot") then
+			weapons = weapons + 1
+			BindSecureIcon(button, icon)
+		else
+			icon:Hide()
+			BindSecureIcon(button)
+		end
+	end
+
+	local last = weapons
+	for i = 1, 40 do
+		local button = header:GetAttribute("child"..i)
+		local index = button:GetAttribute("index")
+		local icon
+		if button:IsShown() and index and i + weapons <= header.limit and self.partyid == "player" then
+			icon = iconsByIndex[index]
+			if icon and icon.buffSpellId == select(11, UnitAura("player", index, button:GetAttribute("filter"))) then
+				iconsByIndex[index] = nil
+				last = i + weapons
+			else
+				icon = nil
+			end
+		end
+		BindSecureIcon(button, icon)
+	end
+	for _, icon in pairs(iconsByIndex) do
+		icon:Hide()
+	end
+	local first = frame.debuff[1]
+	first:ClearAllPoints()
+	local rows = math.max(1, math.ceil(last / header.columns))
+	first:SetPoint(self.TOPLEFT, header, self.TOPLEFT, 0, self.VSPACING * rows * 33 * header:GetScale() / first:GetScale())
+end
 
 -- Temporarily apply player buff cooldown option over global buffs.cooldown for UpdateBuffs.
 function XPerl_Player_Buffs_PushCooldownConfig()
@@ -100,9 +277,9 @@ local function UpdateBuffsTimeLeft(self)
 		for i = 1,40 do
 			local button = self.buffFrame.buff[i]
 			if (button) then
-				local name, rank, buff, count, _, duration, endTime, myCast = UnitBuff(self.partyid, i)
-				if (name and myCast) then
-					CheckOneBuff(button, endTime - duration)
+				local name, _, _, _, _, duration, endTime = UnitBuff(self.partyid, button:GetID())
+				if button:IsShown() and name and duration and duration > 0 then
+					CheckOneBuff(button, endTime - time)
 				else
 					button.expireTime = nil
 				end
@@ -110,9 +287,9 @@ local function UpdateBuffsTimeLeft(self)
 
 			button = self.buffFrame.debuff[i]
 			if (button) then
-				local name, rank, buff, count, _, duration, endTime, myCast = UnitDebuff(self.partyid, i)
-				if (name) then
-					CheckOneBuff(button, endTime - duration)
+				local name, _, _, _, _, duration, endTime = UnitDebuff(self.partyid, button:GetID())
+				if button:IsShown() and name and duration and duration > 0 then
+					CheckOneBuff(button, endTime - time)
 				else
 					button.expireTime = nil
 				end
@@ -134,8 +311,6 @@ function XPerl_PlayerBuffs_OnUpdate(self, elapsed)
 			XPerl_Unit_UpdateBuffs(XPerl_Player, pconf.buffs.count, pconf.buffs.count, 0, 0)
 			XPerl_Player_Buffs_Position(XPerl_Player)
 			XPerl_Player_Buffs_PopCooldownConfig()
-
-			XPerl_Player_TempEnchantUpdate(XPerl_Player)
 
 			UpdateBuffsTimeLeft(XPerl_Player)
 		end
@@ -183,27 +358,42 @@ function XPerl_Player_Buffs_Position(self)
 		--	end
 		--end
 
+		if self.buffFrame.secureLayout and not secureHeader:IsVisible() then
+			self.buffOptMix = nil
+		end
 		XPerl_Unit_BuffPositions(self, self.buffFrame.buff, self.buffFrame.debuff, pconf.buffs.size, pconf.debuffs.size)
+		XPerl_Player_TempEnchantUpdate(self)
+		UpdateSecureIcons(self)
 	end
 end
 
--- XPerl_Player_BuffSetup
+local function SetBlizzardBuffs(visible)
+	for _, frame in ipairs({BuffFrame, DebuffFrame}) do
+		if visible then
+			frame:Show()
+			frame:Update()
+		else
+			frame:Hide()
+		end
+	end
+end
+
 function XPerl_Player_BuffSetup(self)
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_Player_BuffSetup, self)
+		return
+	end
 	if (not pconf.buffs.enable) then
+		if secureHeader then
+			UnregisterStateDriver(secureHeader, "visibility")
+			secureHeader:Hide()
+		end
 		self.firstExpire = nil
 		if (self.buffFrame) then
 			self.buffFrame:Hide()
 			ev:UnregisterAllEvents()
 
-			BuffFrame:Show()
-			BuffFrame:RegisterEvent("UNIT_AURA")
-			TemporaryEnchantFrame:Show()
-			if (DebuffFrame) then
-				DebuffFrame:Show()
-				DebuffFrame:RegisterEvent("UNIT_AURA")
-			end
-
-			BuffFrame_Update()
+			SetBlizzardBuffs(true)
 		end
 		return
 	end
@@ -227,36 +417,11 @@ function XPerl_Player_BuffSetup(self)
 		self.buffFrame.tempEnchant[1]:SetParent(self.tempEnchantFrame)
 		self.buffFrame.tempEnchant[2]:SetParent(self.tempEnchantFrame)
 
-		local function SetupEnchantButton(self)
-			self:SetScript("OnEnter",
-				function(self)
-					if (conf.tooltip.enableBuffs and XPerl_TooltipModiferPressed(true)) then
-						if (not conf.tooltip.hideInCombat or not InCombatLockdown()) then
-							GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
-							GameTooltip:SetInventoryItem("player", self:GetID())
-						end
-					end
-				end
-			)
-
-			self.UpdateTooltip = nil
-
-			self:SetScript("OnClick",
-				function(self, button)
-					if (button == "RightButton") then
-						if (self:GetID() == 16) then
-							CancelItemTempEnchantment(1)
-						elseif (self:GetID() == 17) then
-							CancelItemTempEnchantment(2)
-						end
-					end
-				end
-			)
+		for _, button in ipairs(self.buffFrame.tempEnchant) do
+			button:SetScript("OnEnter", ShowEnchantTooltip)
+			button:SetScript("OnClick", nil)
+			button.UpdateTooltip = nil
 		end
-
-		local te = self.buffFrame.tempEnchant
-		SetupEnchantButton(te[1])
-		SetupEnchantButton(te[2])
 
 		XPerl_GetBuffButton(self, 1, 0, true)		-- Need at least 1 buff and debuff icon to anchor debuffs
 		XPerl_GetBuffButton(self, 1, 1, true)
@@ -264,26 +429,11 @@ function XPerl_Player_BuffSetup(self)
 
 	XPerl_SetBuffSize(self)
   
-	if (pconf.buffs.hideBlizzard) then
-		BuffFrame:UnregisterEvent("UNIT_AURA")
-		BuffFrame:Hide()
-		TemporaryEnchantFrame:Hide()
-		if (DebuffFrame) then
-			DebuffFrame:UnregisterEvent("UNIT_AURA")
-			DebuffFrame:Hide()
-		end
-	else
-		BuffFrame:Show()
-		BuffFrame:RegisterEvent("UNIT_AURA")
-		TemporaryEnchantFrame:Show()
-		if (DebuffFrame) then
-			DebuffFrame:Show()
-			DebuffFrame:RegisterEvent("UNIT_AURA")
-		end
-	end
+	SetBlizzardBuffs(not pconf.buffs.hideBlizzard)
 
 	ev:RegisterEvent("UNIT_AURA")
 	ev:RegisterEvent("UNIT_INVENTORY_CHANGED")
+	ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 	ev:RegisterEvent("UNIT_ENTERED_VEHICLE")
 	ev:RegisterEvent("UNIT_EXITED_VEHICLE")
 	self.buffFrame:Show()
@@ -295,120 +445,69 @@ function XPerl_Player_BuffSetup(self)
 	self.buffOptMix = nil
 	XPerl_Player_Buffs_Position(self)
 
-	XPerl_Player_TempEnchantUpdate(XPerl_Player)
+	SetupSecureHeader(self)
 	UpdateBuffsTimeLeft(XPerl_Player)
 end
 
 -- XPerl_Player_TempEnchantUpdate
 function XPerl_Player_TempEnchantUpdate(self)
-
-	if (not self.buffFrame) then
-		return
-	end
-  
-  -- check to see if the player is a shaman and sets the fullDuration to 30 minutes. Shaman weapon enchants are only 30 minutes.
-  local playerClass, playerClass1 = UnitClass("player");
-	local time = GetTime()
-	local hasMainHandEnchant, mainHandExpiration, mainHandCharges, hasOffHandEnchant, offHandExpiration, offHandCharges = GetWeaponEnchantInfo();
-
+	if not self.buffFrame then return end
 	local te = self.buffFrame.tempEnchant
-	local on1 = te and te[1]:IsVisible()
-	local on2 = te and te[2]:IsVisible()
-	local anyOn = (on1 and on2)
+	local main, mainTime, mainCharges, off, offTime, offCharges = GetWeaponEnchantInfo()
+	local now = GetTime()
+	local shaman = select(2, UnitClass("player")) == "SHAMAN"
+	local last
+	local changed = false
 
-	-- No enchants, kick out early
-	if (not hasMainHandEnchant and not hasOffHandEnchant) then
-		if (te) then
-			te[1]:Hide()
-			te[2]:Hide()
-		end
-		if (self.buffFrame.buff and self.buffFrame.buff[1]) then
-			if (pconf.buffs.above) then
-				self.buffFrame.buff[1]:SetPoint("BOTTOMLEFT", 0, 0)
-			else
-				self.buffFrame.buff[1]:SetPoint("TOPLEFT", 0, 0)
-			end
-		end
-		return anyOn
-	end
-
-	local function DoEnchant(index, slotID, hasEnchant, expire, charges)
-	local button = te[index]
-	if (hasEnchant) then
-                -- Fix to check to see if the player is a shaman and sets the fullDuration to 30 minutes. Shaman weapon enchants are only 30 minutes.
-                if (playerClass1 == "SHAMAN") then
-                        if ((expire / 1000) > 30 * 60) then
-                                button.fullDuration = 60 * 60
-                        else         
-                                button.fullDuration = 30 * 60
-                        end
-                end
-                if (not button.fullDuration) then
-                        button.fullDuration = expire - time
-                        if (button.fullDuration > 1 * 60) then
-                                button.fullDuration = 60 * 60
-                        end
-                end
-        
-			button:Show()
-			
-			local textureName = GetInventoryItemTexture("player", slotID)	-- Weapon Icon
-			button:SetID(slotID)
-			button.icon:SetTexture(textureName)
-			button:SetAlpha(1)
-			button.border:SetVertexColor(0.7, 0, 0.7)
-
-			-- Handle cooldowns
-			if (button.cooldown) then
-				if (expire and conf.buffs.cooldown and pconf.buffs.cooldown) then
-					local timeEnd = time + (expire / 1000)
-					local timeStart = timeEnd - button.fullDuration		--          (30 * 60)
-
-					XPerl_CooldownFrame_SetTimer(button.cooldown, timeStart, button.fullDuration, 1)
-				else
-					button.cooldown:Hide()
-				end
-			end
-
-			if (index > 1) then
-				button:SetPoint("TOPLEFT", te[index - 1], "TOPRIGHT", 0, 0)
-			else
-				button:ClearAllPoints()
-				if (pconf.buffs.above) then
-					button:SetPoint("BOTTOMLEFT", self.buffFrame, "BOTTOMLEFT", 0, 0)
-				else
-					button:SetPoint("TOPLEFT", self.buffFrame, "TOPLEFT", 0, 0)
-				end
-			end
-
-			return 1
-		else
+	local function UpdateHand(hand, slot, active, remaining, charges)
+		local button = te[hand]
+		if (not button:IsShown()) ~= (not active) then changed = true end
+		button:ClearAllPoints()
+		if not active then
 			button.fullDuration = nil
+			button.expireTime = nil
 			button:Hide()
-			return 0
+			return
 		end
+
+		local seconds = (remaining or 0) / 1000
+		button:SetID(slot)
+		button.icon:SetTexture(GetInventoryItemTexture("player", slot))
+		button:SetAlpha(1)
+		button.border:SetVertexColor(0.7, 0, 0.7)
+		if charges and charges > 1 then
+			button.count:SetText(charges)
+			button.count:Show()
+		else
+			button.count:Hide()
+		end
+		if seconds > 0 and pconf.buffs.cooldown then
+			if not button.fullDuration or seconds > button.fullDuration then
+				button.fullDuration = shaman and (seconds <= 1800 and 1800 or 3600) or math.max(60, math.ceil(seconds))
+			end
+			XPerl_CooldownFrame_SetTimer(button.cooldown, now + seconds - button.fullDuration, button.fullDuration, 1)
+		else
+			button.cooldown:Hide()
+		end
+		if last then
+			button:SetPoint(self.TOPLEFT, last, self.TOPRIGHT, 0, 0)
+		else
+			button:SetPoint(self.TOPLEFT, self.buffFrame, self.TOPLEFT, 0, 0)
+		end
+		button:Show()
+		last = button
 	end
 
-	local i = 0
-	i = i + DoEnchant(i + 1, 16, hasMainHandEnchant, mainHandExpiration, mainHandCharges)
-	i = i + DoEnchant(i + 1, 17, hasOffHandEnchant, offHandExpiration, offHandCharges)
-
-	self.buffFrame.buff[1]:SetPoint("TOPLEFT", self.buffFrame.tempEnchant[i], "TOPRIGHT", 0, 0)
-
-	i = i + 1
-	while i < 3 do
-		local button = te[i]
-		button:Hide()
-		i = i + 1
+	UpdateHand(1, 16, main, mainTime, mainCharges)
+	UpdateHand(2, 17, off, offTime, offCharges)
+	local first = self.buffFrame.buff[1]
+	first:ClearAllPoints()
+	if last then
+		first:SetPoint(self.TOPLEFT, last, self.TOPRIGHT, 0, 0)
+	else
+		first:SetPoint(self.TOPLEFT, self.buffFrame, self.TOPLEFT, 0, 0)
 	end
-
-	if (te[1]:IsVisible() and not on1) then
-		return true
-	elseif (te[2]:IsVisible() and not on2) then
-		return true
-	end
-
-	return
+	return changed
 end
 
 -- XPerl_Player_SetBuffTooltip
@@ -432,12 +531,15 @@ function XPerl_Player_SetDeBuffTooltip(self)
 end
 
 local function HideBlizzardBuffs(self)
-	if (pconf.buffs.enable and pconf.buffs.hideBlizzard) then
-		self:Hide()
+	if pconf and pconf.buffs.enable and pconf.buffs.hideBlizzard and XPerl_Player.buffFrame then
+		if InCombatLockdown() and self:IsProtected() then
+			XPerl_QueueOutOfCombat(HideBlizzardBuffs, self)
+		else
+			self:Hide()
+		end
 	end
 end
 
---Canceling buffs forbidden by unit frame addons in 4.0. no workaround available yet. setfocus all over again.
 -- PlayerBuffsInit
 local function PlayerBuffsInit(self)
 	local BuffOnUpdate, DebuffOnUpdate, BuffUpdateTooltip, DebuffUpdateTooltip
@@ -449,35 +551,17 @@ local function PlayerBuffsInit(self)
 			OnEnter = XPerl_Player_SetBuffTooltip,
 			OnUpdate = BuffOnUpdate,
 			OnLeave = XPerl_PlayerTipHide,
-			OnClick = function(self, button)
-				if (button == "RightButton") and select(4, _G.GetBuildInfo()) < 40000 then
-					local name, rank, buff, count, _, duration, endTime, myCast = UnitBuff("player", self:GetID())
-					if (name) then
-						CancelUnitBuff("player", name)
-					end
-				end
-			end,
 		},
 		debuffScripts = {
 			OnEnter = XPerl_Player_SetDeBuffTooltip,
 			OnUpdate = DebuffOnUpdate,
 			OnLeave = XPerl_PlayerTipHide,
-			OnClick = function(self, button)
-				-- Can cancel a few debuffs (Mind Vision for example)
-				if (button == "RightButton") and select(4, _G.GetBuildInfo()) < 40000 then
-					local name, rank, buff, count, _, duration, endTime, myCast = UnitDebuff("player", self:GetID())
-					if (name) then
-						CancelUnitBuff("player", name)
-					end
-				end
-			end,
 		},
 		updateTooltipBuff = BuffUpdateTooltip,
 		updateTooltipDebuff = DebuffUpdateTooltip,
 		debuffParent = true,
 		buffSizeOpt = "PlayerBuffSize",
 		debuffSizeMod = 0.2,
-		rightClickable = true,
 		buffAnchor1 = function(self, b)
 			if (pconf.buffs.above) then
 				self.buffFrame:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 3, 0)
@@ -569,11 +653,8 @@ local function PlayerBuffsOnEvent(self, event, unit)
 			buffsUpdateFlag = true
 		end
 
-	elseif (event == "UNIT_INVENTORY_CHANGED") then
-		-- Fired when (among other things) a weapon enchant changes
-		-- This event fires a lot, which is aweful. But less awful than re-working the icons from
-		-- scratch for every single frame like the Blizzard code does (Who writes that code???)
-		if (unit == "player" and self.partyid == "player" and pconf.buffs.enable) then
+	elseif event == "PLAYER_EQUIPMENT_CHANGED" or (event == "UNIT_INVENTORY_CHANGED" and unit == "player") then
+		if XPerl_Player.partyid == "player" and pconf.buffs.enable then
 			buffsUpdateFlag = true
 		end
 

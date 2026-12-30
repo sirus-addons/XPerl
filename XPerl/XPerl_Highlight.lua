@@ -6,8 +6,8 @@ local playerClass, playerName, playerGUID
 local conf
 XPerl_RequestConfig(function(new) conf = new end, "$Revision: 396 $")
 
-local GetNumPartyMembers = GetNumPartyMembers
-local GetNumRaidMembers = GetNumRaidMembers
+local GetNumSubgroupMembers = GetNumSubgroupMembers
+local XPerl_RaidCount = XPerl_RaidCount
 local GetTime = GetTime
 local UnitBuff = UnitBuff
 local UnitClass = UnitClass
@@ -20,7 +20,6 @@ local UnitName = UnitName
 local cos = math.cos
 local sin = math.sin
 local band = bit.band
-local HealComm4, HealComm3
 
 local new, del, copy = XPerl_GetReusableTable, XPerl_FreeTable, XPerl_CopyTable
 
@@ -61,9 +60,7 @@ end
 
 -- XPerl_Highlight:Add
 function xpHigh:Add(guid, highlightType, duration, source)
-	if (not strfind(guid, "^0x")) then
-		guid = self.lookup and self.lookup[guid]
-	end
+	guid = self.lookup and self.lookup[guid] or guid
 	if (not guid) then
 		return
 	end
@@ -87,7 +84,7 @@ function xpHigh:Add(guid, highlightType, duration, source)
 				self:Send(guid)
 			else
 				local newEndTime = GetTime() + duration
-				if (highlightType == "HEAL" and (UnitInRaid(source) or UnitInParty(source))) then
+				if (highlightType == "HEAL" and source and (UnitInRaid(source) or UnitInParty(source))) then
 					if (source and not UnitIsUnit("player", source)) then
 						-- We'll query their cast bar and get accurate highlight time info
 						local spellName, rank, spellNameAlso, iconTexture, startTime, endTime, isTradeSkill = UnitCastingInfo(source)
@@ -133,9 +130,7 @@ end
 
 -- xpHigh:Remove
 function xpHigh:Remove(guid, highlightType)
-	if (not strfind(guid, "^0x")) then
-		guid = self.lookup and self.lookup[guid]
-	end
+	guid = self.lookup and self.lookup[guid] or guid
 	if (not guid) then
 		return
 	end
@@ -149,9 +144,7 @@ end
 
 -- xpHigh:HasEffect
 function xpHigh:HasEffect(guid, effect)
-	if (not strfind(guid, "^0x")) then
-		guid = self.lookup and self.lookup[guid]
-	end
+	guid = self.lookup and self.lookup[guid] or guid
 	if (not guid) then
 		return
 	end
@@ -696,7 +689,7 @@ end
 -- TriggerMendingAnimation
 function xpHigh:TriggerMendingAnimation(sourceGUID, targetGUID)
 	local sourceFrame, targetFrame
-	if (GetNumRaidMembers() > 0 and XPerl_Raid_GetUnitFrameByUnit) then
+	if (XPerl_RaidCount() > 0 and XPerl_Raid_GetUnitFrameByUnit) then
 		sourceFrame, targetFrame = XPerl_Raid_GetUnitFrameByGUID(sourceGUID), XPerl_Raid_GetUnitFrameByGUID(targetGUID)
 		if (not sourceFrame and XPerl_Raid_Pet_GetUnitFrameByGUID) then
 			sourceFrame = XPerl_Raid_Pet_GetUnitFrameByGUID(sourceGUID)
@@ -705,7 +698,7 @@ function xpHigh:TriggerMendingAnimation(sourceGUID, targetGUID)
 			targetFrame = XPerl_Raid_Pet_GetUnitFrameByGUID(targetGUID)
 		end
 
-	elseif (GetNumPartyMembers() > 0 and XPerl_Party_GetUnitFrameByUnit) then
+	elseif (GetNumSubgroupMembers() > 0 and XPerl_Party_GetUnitFrameByUnit) then
 		sourceFrame = sourceID == "player" and XPerl_Player or XPerl_Party_GetUnitFrameByGUID(sourceGUID)
 		targetFrame = targetID == "player" and XPerl_Player or XPerl_Party_GetUnitFrameByGUID(targetGUID)
 		if (not sourceFrame and XPerl_Party_Pet_GetUnitFrameByGUID) then
@@ -1124,9 +1117,9 @@ xpHigh.clEvents = {}
 -- COMBAT_LOG_EVENT_UNFILTERED
 -- Using this instead of UNIT_SPELLCAST_SUCCEEDED so we can use the dstGUID for a guarenteed correct target, rather than implied and not necessarily correct name
 local dstMask = COMBATLOG_OBJECT_AFFILIATION_MINE + COMBATLOG_OBJECT_AFFILIATION_PARTY + COMBATLOG_OBJECT_AFFILIATION_RAID
-function xpHigh:COMBAT_LOG_EVENT_UNFILTERED(timestamp, event, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, ...)
+function xpHigh:COMBAT_LOG_EVENT_UNFILTERED(timestamp, event, hideCaster, srcGUID, srcName, srcFlags, srcRaidFlags, dstGUID, dstName, dstFlags, dstRaidFlags, ...)
 	local ev = self.clEvents[event]
-	if (ev) then
+	if (ev and dstGUID and dstFlags) then
 		ev(self, timestamp, event, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, ...)
 	end
 end
@@ -1179,46 +1172,15 @@ function xpHigh.clEvents:SPELL_PERIODIC_HEAL(timestamp, event, srcGUID, srcName,
 	end
 end
 
--- LibHealComm-3.0 - Heal Started
-function xpHigh:HealComm_DirectHealStart(e, healerFullName, CastInfoHealingSize, endTime, ...)
-	for i = 1,select("#", ...) do
-		local who = select(i, ...)
-		local guid = who and UnitGUID(who)
-		if (guid) then
-			self:Add(guid, "HEAL", max(1, endTime - GetTime()), healerFullName)
-		end
+function xpHigh:UNIT_HEAL_PREDICTION(unit)
+	local guid = UnitGUID(unit)
+	if (not guid) then
+		return
 	end
-end
-
--- LibHealComm-3.0 - Heal Stopped
-function xpHigh:HealComm_DirectHealStop(e, healerFullName, healSize, succeeded, ...)
-	for i = 1,select("#", ...) do
-		local who = select(i, ...)
-		local guid = who and UnitGUID(who)
-		if (guid) then
-			self:Remove(guid, "HEAL")
-		end
-	end
-end
-
--- LibHealComm-4.0 - Heal Started
-function xpHigh:HealComm_HealStarted(e, healerGUID, spellID, bitType, endTime, ...)
-	if (bit.band(bitType, HealComm4.DIRECT_HEALS) ~= 0) then
-		for i = 1,select("#", ...) do
-			local guid = select(i, ...)
-			local unit = HealComm4.guidToUnit[guid]
-			self:Add(guid, "HEAL", max(1, endTime - GetTime()), unit and UnitName(unit))
-		end
-	end
-end
-
--- LibHealComm-4.0 - Heal Stopped
-function xpHigh:HealComm_HealStopped(e, healerGUID, spellID, bitType, interrupted, ...)
-	if (bit.band(bitType, HealComm4.DIRECT_HEALS) ~= 0) then
-		for i = 1,select("#", ...) do
-			local guid = select(i, ...)
-			self:Remove(guid, "HEAL")
-		end
+	if ((UnitGetIncomingHeals(unit) or 0) > 0) then
+		self:Add(guid, "HEAL", 0)
+	elseif (self:HasEffect(guid, "HEAL")) then
+		self:Remove(guid, "HEAL")
 	end
 end
 
@@ -1254,7 +1216,7 @@ function xpHigh:FindMyPomPom()
 end
 
 -- RemoveAllFromGUID
-function xpHigh:RemoveAllFromGUID(unit)
+function xpHigh:RemoveAllFromGUID(guid)
 	if (guid and self.list[guid]) then
 		self.list[guid] = nil
 		self:Send(guid)
@@ -1317,13 +1279,10 @@ function xpHigh:UNIT_AURA(unit)
 	end
 end
 
--- xpHigh:RAID_ROSTER_UPDATE
-function xpHigh:RAID_ROSTER_UPDATE()
+function xpHigh:GROUP_ROSTER_UPDATE()
 	self.rosterUpdate = true
 	self:SetScript("OnUpdate", self.OnUpdate)
 end
-
-xpHigh.PARTY_MEMBERS_CHANGED = xpHigh.RAID_ROSTER_UPDATE
 
 -- PLAYER_TARGET_CHANGED
 function xpHigh:PLAYER_TARGET_CHANGED()
@@ -1347,8 +1306,6 @@ function xpHigh:RefreshAllAuras()
 		self:UNIT_AURA(unitid)
 	end
 end
-
-local hcTried
 
 -- xpHigh:OptionChange
 function xpHigh:OptionChange()
@@ -1374,45 +1331,20 @@ function xpHigh:OptionChange()
 	if (conf.highlight.enable and conf.highlight.HEAL) then
 		events = true
 
-		if (not hcTried) then
-			hcTried = true
-			if (playerClass == "SHAMAN" or playerClass == "PRIEST" or playerClass == "DRUID" or playerClass == "PALADIN") then
-				HealComm4 = LibStub("LibHealComm-4.0", true)
-				if (not HealComm4) then
-					HealComm3 = LibStub("LibHealComm-3.0", true)
-				end
-			end
-
-			if (HealComm4) then
-				HealComm4.RegisterCallback(self, "HealComm_HealStarted")
-				HealComm4.RegisterCallback(self, "HealComm_HealStopped")
-			elseif (HealComm3) then
-				HealComm3.RegisterCallback(self, "HealComm_DirectHealStart")
-				HealComm3.RegisterCallback(self, "HealComm_DirectHealStop")
-			end
-		end
+		self:RegisterEvent("UNIT_HEAL_PREDICTION")
 	else
-		if (HealComm4) then
-			HealComm4.UnregisterCallback(self, "HealComm_HealStarted")
-			HealComm4.UnregisterCallback(self, "HealComm_HealStopped")
-		elseif (HealComm3) then
-			HealComm3.UnregisterCallback(self, "HealComm_DirectHealStart")
-			HealComm3.UnregisterCallback(self, "HealComm_DirectHealStop")
-		end
-
+		self:UnregisterEvent("UNIT_HEAL_PREDICTION")
 		self:ClearAll("HEAL")
 	end
 
 	if (conf.highlight.enable and (conf.highlight.HOTCOUNT or conf.highlight.HOT)) then
 		events = true
 		self:RegisterEvent("UNIT_AURA")
-		self:RegisterEvent("RAID_ROSTER_UPDATE")
-		self:RegisterEvent("PARTY_MEMBERS_CHANGED")
+		self:RegisterEvent("GROUP_ROSTER_UPDATE")
 		self:RefreshAllAuras()
 	else
 		self:UnregisterEvent("UNIT_AURA")
-		self:UnregisterEvent("RAID_ROSTER_UPDATE")
-		self:UnregisterEvent("PARTY_MEMBERS_CHANGED")
+		self:UnregisterEvent("GROUP_ROSTER_UPDATE")
 		self:ClearAll("HOTCOUNT")
 	end
 

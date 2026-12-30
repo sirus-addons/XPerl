@@ -116,6 +116,10 @@ function XPerl_Slash(msg)
 	end
 
 	if (foundFunc) then
+		if InCombatLockdown() and foundFunc == XPerl_Toggle_ToggleLabels then
+			XPerl_Notice(ERR_NOT_IN_COMBAT)
+			return
+		end
 		if (foundFunc(msg, commands[2], commands[3], commands[4])) then
 			XPerl_SetupFrames()
 			if (foundDesc) then
@@ -132,7 +136,7 @@ end
 function XPerl_OnLoad(self)
 	self:RegisterForDrag("LeftButton")
 	self:RegisterEvent("VARIABLES_LOADED")
-	self:RegisterEvent("RAID_ROSTER_UPDATE")
+	self:RegisterEvent("GROUP_ROSTER_UPDATE")
 
 	SlashCmdList["XPERLHELPER"] = XPerl_Slash
 	SLASH_XPERLHELPER1 = "/xp"

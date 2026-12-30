@@ -3,14 +3,13 @@
 	<Script file="localization.lua"/>
 	<Script file="localization.deDE.lua"/>
 	<Script file="localization.frFR.lua"/>
-	<Script file="Localization.esES.lua"/>
+	<Script file="localization.esES.lua"/>
 	<Script file="localization.zhCN.lua"/>
 	<Script file="localization.zhTW.lua"/>
 	<Script file="localization.koKR.lua"/>
 	<Script file="localization.ruRU.lua"/>
 	<Script file="XPerl_Config.lua"/>
 	<Script file="XPerl_RaidHelper.lua"/>
-	<Script file="..\XPerl\XPerl_Usage.lua"/>
 
 	<GameTooltip name="XPerl_BottomTip" frameStrata="LOW" parent="UIParent" inherits="GameTooltipTemplate"/>
 
@@ -29,6 +28,9 @@
 	</Button>
 
 	<Button name="XPerl_MTList_UnitTemplate" inherits="SecureActionButtonTemplate" virtual="true" hidden="true">
+		<Attributes>
+			<Attribute name="useOnKeyDown" type="boolean" value="false"/>
+		</Attributes>
 		<Scripts>
 			<OnLoad>
 				XPerl_SetChildMembers(self)
@@ -208,14 +210,11 @@
 			<OnEvent function="XPerl_OnEvent"/>
 			<OnDragStart>
 				if (not XPerlConfigHelper or not XPerlConfigHelper.Pinned or (IsAltKeyDown() and IsControlKeyDown() and IsShiftKeyDown())) then
-					XPerl_MTList_Anchor:StartMoving()
+					XPerl_StartMoving(XPerl_MTList_Anchor)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				XPerl_MTList_Anchor:StopMovingOrSizing()
-				if (XPerl_SavePosition) then
-					XPerl_SavePosition(XPerl_MTList_Anchor)
-				end
+				XPerl_StopMoving(XPerl_MTList_Anchor)
 			</OnDragStop>
 		</Scripts>
 		<Size>

@@ -20,6 +20,26 @@ local events = {"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_F
 		"UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
 		"UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP", "PLAYER_ENTERING_WORLD"}
 
+local function resetCast(self)
+	self.casting, self.channeling, self.castID = nil, nil, nil
+	self.startTime, self.endTime, self.maxValue = nil, nil, nil
+	self.fadeOut, self.flash, self.holdTime = nil, nil, 0
+	self.delaySum, self.sign = 0, "+"
+	self:Hide()
+	self:SetAlpha(1)
+	self:SetMinMaxValues(0, 1)
+	self:SetValue(0)
+	self.barSpark:Hide()
+	self.barFlash:Hide()
+	self.barFlash:SetAlpha(0)
+	if self.precast then self.precast:Hide() end
+	self.castTimeText:Hide()
+	self.castTimeText:SetText("")
+	self.spellText:SetText("")
+	self.barParentName:SetAlpha(conf.transparency.text)
+	self.barParentName:Show()
+end
+
 -- enableToggle
 local function enableToggle(self, value)
 	if (value) then
@@ -44,46 +64,24 @@ local function enableToggle(self, value)
 			self:UnregisterAllEvents()
 			self:SetScript("OnUpdate", nil)
 			self.Enabled = nil
-			self:Hide()
+			resetCast(self)
 		end
 	end
 end
 
--- overrideToggle
+local original
 local function overrideToggle(value)
-	local pconf = ArcaneBars.player
-	if (pconf) then
-		if (value) then
-			if (pconf.bar.Overrided) then
-				for i,event in pairs(events) do
-					CastingBarFrame:RegisterEvent(event)
-				end
-				CastingBarFrame:RegisterEvent("UNIT_SPELLCAST_INTERRUPTIBLE")
-				CastingBarFrame:RegisterEvent("UNIT_SPELLCAST_NOT_INTERRUPTIBLE")
-				pconf.bar.Overrided = nil
-			end
-		else
-			if (not pconf.bar.Overrided) then
-				CastingBarFrame:Hide()
-				CastingBarFrame:UnregisterAllEvents()
-				pconf.bar.Overrided = 1
-			end
+	if not ArcaneBars.player or not CastingBarFrame then
+		return
+	end
+	if value then
+		if original then
+			CastingBarFrame_SetUnit(CastingBarFrame, original.unit, original.trade, original.shield)
+			original = nil
 		end
-	end
-end
-
--- ActiveCasting
--- See if we're probably still casting a spell, even though some other spell END event occured
-local function ActiveCasting(self)			
-	local t = GetTime() * 1000
-	local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill
-	if (event == "UNIT_SPELLCAST_STOP") then
-		name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitCastingInfo(self.unit)
-	else
-		name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitChannelInfo(self.unit)
-	end
-	if (name and endTime > t + 500) then
-		return true
+	elseif not original and CastingBarFrame.unit then
+		original = {unit = CastingBarFrame.unit, trade = CastingBarFrame.showTradeSkills, shield = CastingBarFrame.showShield}
+		CastingBarFrame_SetUnit(CastingBarFrame, nil)
 	end
 end
 
@@ -94,7 +92,7 @@ end
 --------------------------------------------------
 
 -- XPerl_ArcaneBar_OnEvent
-function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
+function XPerl_ArcaneBar_OnEvent(self, event, newarg1, spellName, spellRank, eventCastID)
 	if (event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED" or event == "PARTY_MEMBER_ENABLE" or event == "PARTY_MEMBER_DISABLE") then
 		local nameChannel = UnitChannelInfo(self.unit)
 		local nameSpell = UnitCastingInfo(self.unit)
@@ -105,11 +103,7 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 			event = "UNIT_SPELLCAST_START"
 			newarg1 = self.unit
 		else
-			self:Hide()
-			self.castTimeText:Hide()
-			self.barParentName:SetAlpha(conf.transparency.text)
-			self.barParentName:Show()
-			return
+			return resetCast(self)
 		end
 	end
 
@@ -118,16 +112,18 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 	end
 
 	if (event == "UNIT_SPELLCAST_START") then
-		local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitCastingInfo(self.unit)
-		if ( not name or (not self.showTradeSkills and isTradeSkill)) then
-			self:Hide()
-			return
+		local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill, castID = UnitCastingInfo(self.unit)
+		if (not name or not startTime or not endTime or endTime <= startTime or (not self.showTradeSkills and isTradeSkill)) then
+			return resetCast(self)
 		end
 
 		self:SetStatusBarColor(barColours.main.r, barColours.main.g, barColours.main.b, conf.transparency.frame)
 		self.spellText:SetText(name:gsub(" %- No Text", ""))
 		self.barParentName:Hide()
 		self.barSpark:Show()
+		self.barFlash:Hide()
+		self.castID = castID
+		self.endTime = nil
 		self.startTime = startTime / 1000
 		self.maxValue = endTime / 1000
 		self:SetMinMaxValues(self.startTime, self.maxValue)
@@ -143,32 +139,26 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 			self.castTimeText:Hide()
 		end
 
-	elseif ((event == "UNIT_SPELLCAST_STOP" and self.casting) or (event == "UNIT_SPELLCAST_CHANNEL_STOP" and self.channeling)) then
-		if (not ActiveCasting(self)) then
-			self.delaySum = 0
-			self.sign = "+"
-			self.castTimeText:Hide()
-			if (not self:IsVisible()) then
-				self:Hide()
-			end
-			if (self:IsShown()) then
-				self:SetValue(self.maxValue)
-				self:SetStatusBarColor(barColours.success.r, barColours.success.g, barColours.success.b, conf.transparency.frame)
-				self.barSpark:Hide()
-				self.barFlash:SetAlpha(0.0)
-				self.barFlash:Show()
-				self.casting = nil
-				self.channeling = nil
-				if (not self.fadeOut or event == "UNIT_SPELLCAST_CHANNEL_STOP") then
-					self.flash = 1
-				end
-				self.fadeOut = 1
-				self.holdTime = 0
-			end
+	elseif ((event == "UNIT_SPELLCAST_STOP" and self.casting and eventCastID == self.castID) or (event == "UNIT_SPELLCAST_CHANNEL_STOP" and self.channeling)) then
+		if (not self:IsVisible()) then
+			return resetCast(self)
 		end
+		self.delaySum = 0
+		self.sign = "+"
+		self.castTimeText:Hide()
+		if self.precast then self.precast:Hide() end
+		self:SetValue(self.maxValue)
+		self:SetStatusBarColor(barColours.success.r, barColours.success.g, barColours.success.b, conf.transparency.frame)
+		self.barSpark:Hide()
+		self.barFlash:SetAlpha(0.0)
+		self.barFlash:Show()
+		self.casting, self.channeling, self.castID = nil, nil, nil
+		self.flash = 1
+		self.fadeOut = 1
+		self.holdTime = 0
 
 	elseif (event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED") then
-		if (self:IsShown() and not ActiveCasting(self)) then
+		if (self:IsShown() and self.casting and eventCastID == self.castID and not self.fadeOut) then
 			if (event == "UNIT_SPELLCAST_FAILED") then
 				self.spellText:SetText(FAILED)
 			else
@@ -178,22 +168,20 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 			self:SetValue(self.maxValue)
 			self:SetStatusBarColor(barColours.failure.r, barColours.failure.g, barColours.failure.b, conf.transparency.frame)
 			self.barSpark:Hide()
-			self.casting = nil
-			self.channeling = nil
-			if (not self.fadeOut) then
-				self.flash = 1
-			end
+			self.castTimeText:Hide()
+			if self.precast then self.precast:Hide() end
+			self.casting, self.castID = nil, nil
+			self.flash = 1
 			self.fadeOut = 1
 			self.holdTime = GetTime() + CASTING_BAR_HOLD_TIME
 		end
 
 	elseif (event == "UNIT_SPELLCAST_DELAYED") then
-		if (self:IsShown()) then
+		if (self:IsShown() and self.casting) then
 			local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitCastingInfo(self.unit)
-			if (not name or (not self.showTradeSkills and isTradeSkill)) then
+			if (not name or not startTime or not endTime or endTime <= startTime or (not self.showTradeSkills and isTradeSkill)) then
 				-- if there is no name, there is no bar
-				self:Hide()
-				return;
+				return resetCast(self)
 			end
 			self.startTime = startTime / 1000
 			self.maxValue = endTime / 1000
@@ -202,19 +190,20 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 
 	elseif (event == "UNIT_SPELLCAST_CHANNEL_START") then
 		local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitChannelInfo(self.unit)
-		if (not name or (not self.showTradeSkills and isTradeSkill)) then
+		if (not name or not startTime or not endTime or endTime <= startTime or (not self.showTradeSkills and isTradeSkill)) then
 			-- if there is no name, there is no bar
-			self:Hide()
-			return
+			return resetCast(self)
 		end
 
 		self:SetStatusBarColor(barColours.channel.r, barColours.channel.g, barColours.channel.b, conf.transparency.frame)
 		self.barSpark:Show()
 		self.barParentName:Hide()
 		self.spellText:SetText(name:gsub(" %- No Text", ""))
-		self.maxValue = 1
+		self.castID = nil
+		self.barFlash:Hide()
 		self.startTime = startTime / 1000
 		self.endTime = endTime / 1000
+		self.maxValue = self.startTime
 		self:SetMinMaxValues(self.startTime, self.endTime)
 		self:SetValue(self.endTime)
 		self:SetAlpha(1.0)
@@ -229,12 +218,11 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 		end
 
 	elseif (event == "UNIT_SPELLCAST_CHANNEL_UPDATE") then
-		if (self:IsShown()) then
+		if (self:IsShown() and self.channeling) then
 			local name, nameSubtext, text, texture, startTime, endTime, isTradeSkill = UnitChannelInfo(self.unit)
-			if (not name or (not self.showTradeSkills and isTradeSkill)) then
+			if (not name or not startTime or not endTime or endTime <= startTime or (not self.showTradeSkills and isTradeSkill)) then
 				-- if there is no name, there is no bar
-				self:Hide()
-				return;
+				return resetCast(self)
 			end
 			self.startTime = startTime / 1000
 			self.endTime = endTime / 1000
@@ -244,21 +232,20 @@ function XPerl_ArcaneBar_OnEvent(self, event, newarg1)
 	end
 
 	if (not self:IsShown()) then
-		self.castTimeText:Hide()
-		self.barParentName:SetAlpha(conf.transparency.text)
-		self.barParentName:Show()
+		resetCast(self)
 	end
 end
 
 local function ShowPrecast(self, side)
 	if (self.precast) then
 	 	if (conf.player.castBar.precast) then
-			local lag = min(1000, select(3, GetNetStats()))
+			local _, _, home, world = GetNetStats()
+			local lag = min(1000, world or home or 0)
 			if (lag < 10) then
 				self.precast:Hide()
 			else
-				local total = self.maxValue - self.startTime
-				local width = self:GetWidth() / ((total * 1000) / lag)
+				local total = (self.channeling and self.endTime or self.maxValue) - self.startTime
+				local width = self:GetWidth() * min(1, lag / max(1, total * 1000))
 
 				self.precast:ClearAllPoints()
 				self.precast:SetPoint(side)
@@ -274,11 +261,9 @@ end
 
 -- XPerl_ArcaneBar_OnUpdate
 function XPerl_ArcaneBar_OnUpdate(self, elapsed)
+	if not self.startTime then return end
 	local getTime = GetTime()
-	local current_time = self.maxValue - getTime
-	if (self.channeling) then
-		current_time = self.endTime - getTime
-	end
+	local current_time = (self.channeling and self.endTime or self.maxValue) - getTime
 	if (current_time < 0) then
 		current_time = 0
 	end
@@ -291,7 +276,9 @@ function XPerl_ArcaneBar_OnUpdate(self, elapsed)
 		if (status > self.maxValue) then
 			status = self.maxValue
 			self.tex:SetTexCoord(0,1,0,1)
-			self.casting = nil
+			self.casting, self.castID = nil, nil
+			self.barSpark:Hide()
+			if self.precast then self.precast:Hide() end
 			self.barFlash:SetAlpha(0.0)
 			self.barFlash:Show()
 			if (not self.fadeOut) then
@@ -321,6 +308,8 @@ function XPerl_ArcaneBar_OnUpdate(self, elapsed)
 		end
 		if (time == self.endTime) then
 			self.channeling = nil
+			self.barSpark:Hide()
+			if self.precast then self.precast:Hide() end
 			self.barFlash:SetAlpha(0.0)
 			self.barFlash:Show()
 			if (not self.fadeOut) then
@@ -358,15 +347,12 @@ function XPerl_ArcaneBar_OnUpdate(self, elapsed)
 			self.barParentName:SetAlpha((1 - alpha) * conf.transparency.text)
 			self.barParentName:Show()
 		else
-			self.fadeOut = nil
-			self:Hide()
+			return resetCast(self)
 		end
 	end
 
 	if (not self:IsShown()) then
-		self.castTimeText:Hide()
-		self.barParentName:SetAlpha(conf.transparency.text)
-		self.barParentName:Show()
+		resetCast(self)
 	end
 end
 

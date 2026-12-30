@@ -250,7 +250,41 @@ function XPerl_Options_CheckRadio(self,buttons)
 	end
 end
 
--- XPerl_Options_GetSiblingChecked
+local moduleIndices
+local function ModuleIndex(name)
+	if not moduleIndices or not moduleIndices[name] or GetAddOnInfo(moduleIndices[name]) ~= name then
+		moduleIndices = {}
+		for i = 1, GetNumAddOns() do
+			local addon = GetAddOnInfo(i)
+			if addon then
+				moduleIndices[addon] = i
+			end
+		end
+	end
+	return moduleIndices[name]
+end
+
+function XPerl_Options_ModuleEnabled(name)
+	local index, unit = ModuleIndex(name), UnitName("player")
+	return index and unit and (GetAddOnEnableState(unit, index) or 0) > 0 or false
+end
+
+function XPerl_Options_SetModuleEnabled(button, name)
+	local index, unit = ModuleIndex(name), UnitName("player")
+	if index and unit then
+		local checked = button:GetChecked()
+		local enabled = checked == true or checked == 1
+		if enabled ~= XPerl_Options_ModuleEnabled(name) then
+			if enabled then
+				EnableAddOn(index, unit)
+			else
+				DisableAddOn(index, unit)
+			end
+		end
+	end
+	button:SetChecked(XPerl_Options_ModuleEnabled(name))
+end
+
 function XPerl_Options_GetSiblingChecked(name,self)
 	local prefix = self:GetParent():GetName().."_"
 	return _G[prefix..name]:GetChecked()
@@ -618,7 +652,7 @@ local function CopySelectedSettings()
 
 		XPerlConfigNew[GetRealmName()][UnitName("player")] = XPerlDB
 	else
-		XPerlConfigNew[GetRealmName()].global = XPerlDB
+		XPerlConfigNew.global = XPerlDB
 	end
 
 	XPerl_GiveConfig()
@@ -904,73 +938,19 @@ function XPerl_Options_DoRangeTooltip(self)
 	end
 end
 
--- DefaultRaidClasses
-local function DefaultRaidClasses()
-	return {
-		{enable = true, name = "WARRIOR"},
-		{enable = true, name = "DEATHKNIGHT"},
-		{enable = true, name = "ROGUE"},
-		{enable = true, name = "HUNTER"},
-		{enable = true, name = "MAGE"},
-		{enable = true, name = "WARLOCK"},
-		{enable = true, name = "PRIEST"},
-		{enable = true, name = "DRUID"},
-		{enable = true, name = "SHAMAN"},
-		{enable = true, name = "PALADIN"},
-	}
-end
-
--- ValidateClassNames
-local function ValidateClassNames(part)
-	-- This should never happen, but I'm sure someone will find a way to break it
-
-	local list = {WARRIOR = false, MAGE = false, ROGUE = false, DRUID = false,
-			HUNTER = false, SHAMAN = false, PRIEST = false,	WARLOCK = false, PALADIN = false, DEATHKNIGHT = false}
-
-	local valid
-	if (part.class) then
-		local classCount = 0
-		for i,info in pairs(part.class) do
-			if (type(info) == "table" and info.name) then
-				classCount = classCount + 1
-			end
-		end
-		if (classCount == 10) then
-			valid = true
-		end
-
-		if (valid) then
-			for i = 1,10 do
-				if (part.class[i]) then
-					list[part.class[i].name] = true
-				end
-			end
-		end
-	end
-
-	if (valid) then
-		for k,v in pairs(list) do
-			if (not v) then
-				valid = nil
-			end
-		end
-	end
-
-	if (not valid) then
-		part.class = DefaultRaidClasses(true)
-	end
-end
+local ValidateClassNames = XPerl_NormalizeRaidClasses
 
 -- SetClassNames
 local function SetClassNames(self)
 	ValidateClassNames(XPerlDB.raid)
 
 	local prefix = self:GetParent():GetParent():GetName().."_"
-	for i = 1,10 do
+	for i = 1,XPerl_RaidClassCount do
 		local f = _G[prefix.."ClassSel"..i.."_EnableText"]
 		if (f) then
 			local class = XPerlDB.raid.class[i].name
 			f:SetText(LOCALIZED_CLASS_NAMES_MALE[class])
+			_G[prefix.."ClassSel"..i.."_Enable"]:SetChecked(XPerlDB.raid.class[i].enable)
 		end
 	end
 end
@@ -982,9 +962,9 @@ function XPerl_Options_MoveRaidClassUp(self)
 
 	ValidateClassNames(XPerlDB.raid)
 
-	local save = XPerlDB.raid.class[i].name
-	XPerlDB.raid.class[i].name = XPerlDB.raid.class[i - 1].name
-	XPerlDB.raid.class[i - 1].name = save
+	local list = XPerlDB.raid.class
+	if (i <= 1) then return end
+	list[i], list[i - 1] = list[i - 1], list[i]
 
 	SetClassNames(self)
 end
@@ -995,6 +975,7 @@ function XPerl_Options_MoveRaidClassDown(self)
 
 	ValidateClassNames(XPerlDB.raid)
 
+	if (i >= XPerl_RaidClassCount) then return end
 	local save = XPerlDB.raid.class[i]
 	XPerlDB.raid.class[i] = XPerlDB.raid.class[i + 1]
 	XPerlDB.raid.class[i + 1] = save
@@ -1008,7 +989,7 @@ function XPerl_Options_RaidSelectAll(self, enable)
 	local val
 	local prefix = self:GetParent():GetName().."_"
 
-	for i = 1,10 do
+	for i = 1,XPerl_RaidClassCount do
 		local f = _G[prefix.."Grp"..i]
 		if (f) then
 			f:SetChecked(enable)
@@ -1233,15 +1214,15 @@ local function InterestingFrames()
 	local ret = {}
 
 	if (interest == "all") then
-		for i = 1,10 do
+		for i = 1,XPerl_RaidClassCount do
 			tinsert(ret, _G["XPerl_Raid_Title"..i])
 		end
 	elseif (interest == "odd") then
-		for i = 1,10,2 do
+		for i = 1,XPerl_RaidClassCount,2 do
 			tinsert(ret, _G["XPerl_Raid_Title"..i])
 		end
 	elseif (interest == "even") then
-		for i = 2,10,2 do
+		for i = 2,XPerl_RaidClassCount,2 do
 			tinsert(ret, _G["XPerl_Raid_Title"..i])
 		end
 	elseif (interest == "first4") then
@@ -1541,7 +1522,7 @@ function XPerl_Options_ImportOldConfig(old)
 	end
 
 	local new = {
-		showTutorials		= old.ShowTutorials,
+		showTutorials		= old.ShowTutorials ~= 0 and old.ShowTutorials,
 		tutorialFlags		= old.TutorialFlags,
 		bar = {
 			texture		= old.BarTexture,
@@ -2000,6 +1981,7 @@ function XPerl_Options_ImportOldConfig(old)
 				{enable = Convert(old.RaidClass8Enable), name = old.RaidClass8 or "SHAMAN"},
 				{enable = Convert(old.RaidClass9Enable), name = old.RaidClass9 or "PALADIN"},
 				{enable = true, name = "DEATHKNIGHT"},
+				{enable = true, name = "MONK"},
 			},
 			titles			= Convert(old.ShowRaidTitles),
 			percent			= Convert(old.ShowRaidPercents),
@@ -2035,30 +2017,9 @@ end
 
 end
 
-
-
-
--------------------------------------------------------------------------------------
----------------------------------- DEFAULT CONFIGS ----------------------------------
--------------------------------------------------------------------------------------
-
-local defaultConfig = {}
-
-
--- XPerl_RegisterConfigDefault
-local function XPerl_RegisterConfigDefault(configFunc, configSection)
-	tinsert(defaultConfig, {func = configFunc, section = configSection})
-end
-
-local function XPerl_MakeDefaultConfig(new)
-	for k,v in pairs(defaultConfig) do
-		v.func(new, v.section)
-	end
-end
-
 -- XPerl_Options_Defaults()
 function XPerl_Options_Defaults(new)
-	XPerl_MakeDefaultConfig(new)
+	XPerl_Defaults(new)
 end
 
 if (not XPerl_Absorb_Defaults) then
@@ -2201,476 +2162,6 @@ function XPerl_Options_Absorb_OpenTexture(kind)
 	sel:Show()
 end
 
--- XPerl_Global_ConfigDefault
-local function XPerl_Global_ConfigDefault(default)
-	-- Defaults for global options
-
-	if (not default) then
-		error("Usage: XPerl_Global_ConfigDefault(<table>)")
-		return
-	end
-
-	default.transparency = {
-		frame		= 1,
-		text		= 1,
-	}
-
-	default.highlightSelection	= 1
-	default.combatFlash	= 1
-	default.maximumScale	= 1.5
-	default.optionsColour	= {r = 0.7, g = 0.2, b = 0.2}	-- 1.8.3
-	default.showAFK		= 1				-- 2.2.4
-
-	default.minimap = {
-		minimapPos	= 354,
-	}
-
-	default.highlightDebuffs = {
-		enable		= 1,
-		border		= 1,
-		frame		= 1,
-		class		= 1,
-	}
-
-	default.buffHelper = {
-		enable		= 1,
-		sort		= "group",		-- 2.2.5
-		visible		= 1,			-- 2.2.9
-	}
-
-	default.buffs = {
-		cooldown	= 1,			-- 2.2.3
-		countdown	= 1,			-- 2.2.2
-		countdownStart	= 20,			-- 2.2.2
-	}
-
-	if (XPerl_HiddenDebuffs_Defaults) then
-		default.hiddenDebuffs = XPerl_HiddenDebuffs_Defaults()
-	end
-
-	default.absorb = XPerl_Absorb_Defaults()
-
-	default.healPrediction = 1
-
-	default.rangeFinder = XPerl_DefaultRangeFinder()
-
-	default.tooltip = {
-		enable		= 1,			-- 2.0.5
-		enableBuffs	= 1,			-- 2.3.4a
---		fading		= nil,			-- 1.8.3
---		xperlInfo	= nil,			-- 1.8.6
-		modifier	= "all",		-- 2.0.6
-	}
-
-	default.colour = {
-		border		= {r = 0.5, g = 0.5, b = 0.5, a = 1},
-		frame		= {r = 0, g = 0, b = 0, a = 1},
-		class		= 1,
-		guildList	= 1,		-- 1.8.9
-		classic		= 1,
-		bar		= XPerl_DefaultBarColours(),
-		reaction	= XPerl_DefaultReactionColours(),
-		gradient	= XPerl_DefaultGradientColours(),
-	}
-
-	default.bar = {
-		texture		= {"Perl v2", "Interface\\Addons\\XPerl\\Images\\XPerl_StatusBar"},
-		background	= 1,
---		fading		= nil,		-- 1.8.9
-		fadeTime	= 0.5,		-- 1.9.1
-		fat		= 1,
---		inverse		= nil,		-- 1.8.6
-	}
-
-	default.highlight = {
-		enable			= 1,
-		HOT			= 1,
-		AGGRO			= 1,
---		MISSING			= nil,
---		all			= nil,
-	}
-
-end
-
--- XPerl_Target_ConfigDefault
-local function XPerl_Target_ConfigDefault(default, section)
-	local defaultHD
-	local class = select(2, UnitClass("player"))
-	if (section == "target" and class == "ROGUE") then
-		defaultHD = 1
-		defaultHDwho = 3
-	else
-		defaultHDwho = 2
-	end
-	default[section] = {
-		enable			= 1,
-		portrait		= 1,
-		portrait3D		= 1,
-		castBar = {
-			enable		= 1,
-		},
-		hitIndicator	= 1,			-- 2.1.7
-		threat			= 1,
-		threatMode		= "portraitFrame",
-		classIcon		= 1,
---		classText		= nil,			-- 2.0.6
-		mobType			= 1,
-		level			= 1,
-		elite			= 1,
---		eliteGfx		= nil,
-		mana			= 1,
-		percent			= 1,
-		values			= 1,
-		combo = {
-			enable		= 1,
-			blizzard	= 1,
-			pos		= "top",
-		},
-		pvpIcon			= 1,			-- 1.8.3
-		scale			= 0.8,
-		raidIconAlternate	= 1,
-		buffs = {
-			enable		= 1,
-			wrap		= 1,
---			above		= nil,
-			size		= 22,
-			rows		= 3,
-			castable	= 0,
-		},
-		debuffs = {
-			enable		= 1,
-			size		= 29,
-			curable		= 0,
-			big		= 1,			-- 2.3.6
-		},
---		reactionHighlight	= nil,			-- 1.8.6
-		healerMode = {
---			enable		= nil,			-- 1.9.1
-			type		= 1,			-- 1.9.1
-		},
---		defer			= nil,			-- 1.9.5
-		highlightDebuffs = {
-			enable		= defaultHD,
-			who		= defaultHDwho		-- 2.2.0
-		},
-		size = {
-			width		= 0,
-		},
-		sound			= 1,			-- 2.2.6
-	}
-end
-
--- XPerl_Party_ConfigDefault
-local function XPerl_Party_ConfigDefault(default)
-	default.party = {
-		castBar = {
-			enable		= 1,
-			castTime	= 1,
-		},
-		spacing			= 23,
-		anchor			= "TOP",
-		portrait		= 1,
-		portrait3D		= 1,
-		hitIndicator	= 1,			-- 2.1.7
-		threat			= 1,
-		threatMode		= "portraitFrame",
-		target = {
-			enable		= 1,
-			large		= 1,
-			size		= 120,			-- 2.0.9
-		},
-		level			= 1,
-		name			= 1,
-		values			= 1,
-		percent			= 1,
-		classIcon		= 1,
-		pvpIcon			= 1,			-- 1.8.3
-		inRaid			= 1,
-		buffs = {
-			enable		= 1,
-			wrap		= 1,			-- 2.3.5
-			size		= 22,
-			castable	= 0,
-			rows		= 2,
-		},
-		debuffs = {
-			enable		= 1,
-			size		= 32,
-			curable		= 0,
-			halfSize	= 1,			-- 2.2.6
-			below		= 1,
-		},
-		scale			= 0.8,
-		healerMode = {
---			enable		= nil,			-- 1.9.1
-			type		= 1,			-- 1.9.1
-		},
-		size = {
-			width		= 0,
-		},
---		flip			= nil,			-- 2.2.7
-	}
-end
-
--- XPerl_PartyPet_ConfigDefault
-local function XPerl_PartyPet_ConfigDefault(default)
-	default.partypet = {
-		enable			= 1,
-		scale			= 0.7,
-		name			= 1,
-		buffs = {
-			enable		= 1,
-			castable	= 0,
-			size		= 12,
-		},
-		debuffs = {
-			enable		= 1,
-			curable		= 0,
-		},
-		healerMode = {
---			enable		= nil,
-			type		= 1,
-		},
---		mana			= nil,			-- 1.9.1
---		level			= nil,			-- 1.9.1
-	}
-end
-
--- XPerl_Player_ConfigDefault
-local function XPerl_Player_ConfigDefault(default)
-	default.player = {
-		castBar = {
-			enable		= 1,
---			original	= nil,
---			castTime	= nil,
-		},
-		portrait		= 1,
-		portrait3D		= 1,
-		hitIndicator	= 1,
-		threat			= 1,
-		threatMode		= "portraitFrame",
-		level			= 1,
-		classIcon		= 1,
---		xpBar			= nil,
---		repBar			= nil,
-		pvpIcon			= 1,
-		values			= 1,
-		percent			= 1,
-		scale			= 0.9,
-		partyNumber		= 1,
---		withName		= nil,
-		energyTicker	= 1,
-		showRunes		= 1,
-		dockRunes		= 1,
-
-		fullScreen = {
-			enable		= 1,
-			lowHP		= 30,
-			highHP		= 40,
-		},
-
-		healerMode = {
---			enable		= nil,
-			type		= 1,
-		},
-
-		buffs = {
-			enable		= 1,
---			above		= nil,
-			size		= 25,
-			wrap		= 1,			-- 2.3.5
-			rows		= 2,			-- 2.3.5
-			hideBlizzard	= 1,
-			count		= 40,
-			cooldown	= 1,
-			flash		= 1,
-		},
-		debuffs = {
-			enable		= 1,
-			size		= 25,
-		},
-		size = {
-			width		= 0,
-		},
-	}
-end
-
--- XPerl_Pet_ConfigDefault
-local function XPerl_Pet_ConfigDefault(default)
-	default.pet = {
-		castBar = {
-			enable		= 1,
-		},
-		portrait		= 1,
-		portrait3D		= 1,
-		hitIndicator	= 1,
-		threat			= 1,
-		threatMode		= "portraitFrame",
-		happiness = {
-			enabled		= 1,
-			onlyWhenSad	= 1,
-			flashWhenSad	= 1,
-		},
-		level			= 1,
-		scale			= 0.7,
---		xpBar			= nil,
-		name			= 1,
-		buffs = {
-			enable		= 1,
-			size		= 18,
-		},
-		values			= 1,
-		healerMode = {
---			enable		= nil,
-			type		= 1,
-		},
-		size = {
-			enable		= 1,
-			width		= 0,
-			size		= 20,
-		},
-	}
-end
-
--- XPerl_TargetTarget_ConfigDefault
-local function XPerl_TargetTarget_ConfigDefault(default, section)
-	local e
-	if (section ~= "targettargettarget") then
-		e = 1
-	end
-
-	default[section] = {
-		enable			= e,
-		buffs = {
-			enable		= 1,
---			above		= nil,
-			size		= 22,
-			rows		= 3,
-			castable	= 0,
-			wrap		= 1,			-- 2.3.5
-		},
-		debuffs = {
-			size		= 29,
-			enable		= 1,
-			curable		= 0,
-		},
-		scale			= 0.7,
-		pvpIcon			= 1,
-		percent			= 1,
-		values			= 1,
---		level			= nil,
-		mana			= 1,
-		size = {
-			width		= 0,
-		},
-		healerMode = {
---			enable		= nil,			-- 1.9.1
-			type		= 1,			-- 1.9.1
-		},
-	}
-end
-
--- XPerl_Raid_ConfigDefault
-local function XPerl_Raid_ConfigDefault(default)
-	default.raid = {
-		enable			= 1,
---		sortByClass		= nil,
---		sortAlpha		= nil,
-		group = {1, 1, 1, 1, 1, 1, 1, 1, 1},
-		class = {
-			{enable = 1, name = "WARRIOR"},
-			{enable = 1, name = "ROGUE"},
-			{enable = 1, name = "HUNTER"},
-			{enable = 1, name = "MAGE"},
-			{enable = 1, name = "WARLOCK"},
-			{enable = 1, name = "PRIEST"},
-			{enable = 1, name = "DRUID"},
-			{enable = 1, name = "SHAMAN"},
-			{enable = 1, name = "PALADIN"},
-			{enable = 1, name = "DEATHKNIGHT"},
-		},
-		titles			= 1,
-		percent			= 1,
-		scale			= 0.8,
-		spacing			= 0,
-		buffs = {
---			enable		= nil,
-			castable	= 0,
-			right		= 1,
-			inside		= 1,
---			untilDebuffed	= nil,			-- 2.1.3
-		},
-		debuffs = {
-			enable		= 1,
-		},
---		mana			= nil,
-		healerMode = {
---			enable		= nil,
-			type		= 1,
-		},
-		anchor			= "TOP",
-	}
-end
-
--- XPerl_RaidPet_ConfigDefault
-local function XPerl_RaidPet_ConfigDefault(default, section)
-	default.raidpet = {
-		enable			= 1,			-- 2.1.3
-		hunter			= 1,			-- 2.1.3
-		warlock			= 1,			-- 2.1.3
-	}
-end
-
-XPerl_RegisterConfigDefault(XPerl_Global_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_Target_ConfigDefault, "target")
-XPerl_RegisterConfigDefault(XPerl_Target_ConfigDefault, "focus")
-XPerl_RegisterConfigDefault(XPerl_Party_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_PartyPet_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_Player_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_Pet_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_TargetTarget_ConfigDefault, "targettargettarget")
-XPerl_RegisterConfigDefault(XPerl_TargetTarget_ConfigDefault, "targettarget")
-XPerl_RegisterConfigDefault(XPerl_TargetTarget_ConfigDefault, "focustarget")
-XPerl_RegisterConfigDefault(XPerl_TargetTarget_ConfigDefault, "pettarget")
-XPerl_RegisterConfigDefault(XPerl_Raid_ConfigDefault)
-XPerl_RegisterConfigDefault(XPerl_RaidPet_ConfigDefault)
-
-
--- XPerl_DefaultGradientColours
-function XPerl_DefaultGradientColours()
-	return {
-		enable		= 1,
---		horizontal	= nil,
-		s		= {r = 0.25, g = 0.25, b = 0.25, a = 1},
-		e		= {r = 0.1, g = 0.1, b = 0.1, a = 0}
-	}
-end
-
--- XPerl_DefaultReactionColours
-function XPerl_DefaultReactionColours()
-	return {
-		enemy		= {r = 1, g = 0, b = 0},
-		neutral		= {r = 1, g = 1, b = 0},
-		unfriendly	= {r = 1, g = 0.5, b = 0},
-		friend		= {r = 0, g = 1, b = 0},
-		none		= {r = 0.5, g = 0.5, b = 1},
-		tapped		= {r = 0.5, g = 0.5, b = 0.5},
-	}
-end
-
--- XPerl_DefaultBarColours
-function XPerl_DefaultBarColours()
-	return {
-		healthEmpty	= {r = 1, g = 0, b = 0},
-		healthFull	= {r = 0, g = 1, b = 0},
-		mana		= {r = 0, g = 0, b = 1},
-		energy		= {r = 1, g = 1, b = 0},
-		rage		= {r = 1, g = 0, b = 0},
-		focus		= {r = 1, g = 0.5, b = 0.25},
-		runic_power	= {r = 0, g = 0.82, b = 1},
-	}
-end
-
 -- XPerl_DefaultFrameAppearance
 function XPerl_DefaultFrameAppearance()
 	XPerlDB.transparency.frame	= 1
@@ -2679,15 +2170,10 @@ function XPerl_DefaultFrameAppearance()
 	XPerlDB.colour.frame		= {r = 0, g = 0, b = 0, a = 1}
 end
 
--- XPerl_DefaultRangeFinder
-function XPerl_DefaultRangeFinder()
-	return {						-- 2.1.7
---		enabled		= e,	-- 2.3.4a Defaulting to OFF now, because of so many confused users complaining about faded frames. RTFM... (TODO: Write a manual)
-		updateInterval	= 0.5,			-- raid OnUpdate range/offline poll (was hard-coded 0.2)
-		Main		= {enabled = true, FadeAmount = 0.5, HealthLowPoint = 0.85},		-- PlusHealth = false,
-		NameFrame	= {FadeAmount = 0.5, HealthLowPoint = 0.85},
-		StatsFrame	= {FadeAmount = 0.5, HealthLowPoint = 0.85},
-	}
+local function customZones(edit)
+	if not XPerlDB or not XPerlDB.custom then return end
+	if XPerlDB.custom.zones then return XPerlDB.custom.zones end
+	if XPerl_Custom then return XPerl_Custom:GetZoneList(edit) end
 end
 
 -- XPerl_Custom_Config_OnShow
@@ -2699,18 +2185,18 @@ function XPerl_Custom_Config_OnShow(self)
 			blend = "ADD"
 		}
 	end
-	if (not XPerlDB.custom.zones) then
-		if (not XPerl_Custom) then
-			LoadAddOn("XPerl_CustomHighlight")
-		end
-		if (XPerl_Custom) then
-			XPerl_Custom:SetDefaultZoneData()
-		end
+	if not XPerl_Custom and not XPerlDB.custom.zones then
+		LoadAddOn("XPerl_CustomHighlight")
+	end
+	if not customZones() then
+		self:Hide()
+		return
 	end
 
 	self:SetScale(1.1)
 	XPerl_Custom_ConfigNew:Hide()
 	self:Setup()
+	self.listzone:FillList()
 	XPerl_Options_Mask:Show()
 	XPerl_Options_Custom_StartIconDB(self)
 end
@@ -2721,17 +2207,18 @@ function XPerl_Options_Custom_FillList(self)
 		return
 	end
 
-	self.start = self.scrollBar.bar:GetValue() + 1
-
 	local typ = self.type
+	local zones = customZones()
 	local list, source
-	if (typ == "zone") then
-		source = XPerlDB.custom and XPerlDB.custom.zones
-	elseif (typ == "debuff") then
+	if typ == "zone" then
+		source = zones
+	elseif typ == "debuff" then
 		local zone = XPerl_Options_Custom_SelectedZone(XPerl_Custom_Config)
-		if (zone) then
-			source = XPerlDB.custom and XPerlDB.custom.zones and XPerlDB.custom.zones[zone]
+		if self.zone ~= zone then
+			self.zone, self.selection = zone, 1
+			self.scrollBar.bar:SetValue(0)
 		end
+		source = zones and zones[zone]
 	end
 
 	if (source) then
@@ -2745,12 +2232,12 @@ function XPerl_Options_Custom_FillList(self)
 			if (typ == "zone") then
 				sort(list)
 			elseif (typ == "debuff") then
-				sort(list,
-					function(a, b)
-						local nameA = GetSpellInfo(a)
-						local nameB = GetSpellInfo(b)
-						return nameA < nameB
-					end)
+				sort(list, function(a, b)
+					local nameA = GetSpellInfo(a) or ""
+					local nameB = GetSpellInfo(b) or ""
+					if nameA == nameB then return tostring(a) < tostring(b) end
+					return nameA < nameB
+				end)
 			end
 		end
 	end
@@ -2765,62 +2252,49 @@ function XPerl_Options_Custom_FillList(self)
 		end
 	end
 
-	for i = 1,#self.line do
-		local row = self.line[i]
-		row:SetText("")
-		row:UnlockHighlight()
-		row:Hide()
-		row.spellid = nil
-	end
-
-	local db = XPerl_Custom_Config.iconDB
-	if (list) then
-		local newName
-		local line = 1
-		for i = self.start,self.start+#self.line-1 do
-			if (i > #list) then
-				break
-			end
-			local row = self.line[line]
-
-			if (typ == "debuff") then
-				local spellid = list[i]
-				local name, rank, icon = GetSpellInfo(spellid)
-				if (name and icon) then
-					row:SetText(format("|T%s:0|t%s", icon, name))
-					row.spellid = spellid
-				end
-			else
-				row:SetText(list[i])
-			end
-			row:Show()
-
-			if (i == self.selection) then
-				self.line[line]:LockHighlight()
-
-				if (setName) then
-					newName = list[i]
-				end
-			end
-
-			line = line + 1
-		end
-
-		local offset = self.scrollBar.bar:GetValue()
-		if (FauxScrollFrame_Update(self.scrollBar, #list, 12, 1)) then
-			self.scrollBar:Show()
-		else
-			self.scrollBar:Hide()
-		end
+	local count = list and #list or 0
+	local rows = #self.line
+	if FauxScrollFrame_Update(self.scrollBar, count, rows, 1) then
+		self.scrollBar:Show()
 	else
 		self.scrollBar:Hide()
+	end
+	local offset = math.min(math.floor(self.scrollBar.bar:GetValue() + 0.5), math.max(0, count - rows))
+	self.start = offset + 1
+	for i, row in ipairs(self.line) do
+		local index = i + offset
+		local key = list and list[index]
+		row:UnlockHighlight()
+		row.key, row.spellid = key, nil
+		if key then
+			if typ == "debuff" then
+				local name, _, icon = GetSpellInfo(key)
+				row.spellid = key
+				if name and icon then
+					row:SetText(format("|T%s:0|t%s", icon, name))
+				else
+					row:SetText(name or ("#" .. tostring(key)))
+				end
+			else
+				row:SetText(key)
+			end
+			row:Show()
+			if index == self.selection then row:LockHighlight() end
+		else
+			row:SetText("")
+			row:Hide()
+		end
+	end
+	local editor = XPerl_Custom_Config
+	if editor and editor.listdebuff then
+		if typ == "zone" then editor.listdebuff:FillList() end
+		if XPerl_Custom_ConfigEdit_Delete then XPerl_Options_Custom_Buttons(editor) end
 	end
 end
 
 -- XPerl_Options_Custom_OnClick
 function XPerl_Options_Custom_OnClick(self, line)
 	if (self.type == "zone") then
-		XPerl_Options_Custom_FillList(XPerl_Custom_Configdebuffs)
 		if (XPerl_Custom_ConfigNew:IsShown()) then
 			local zone = XPerl_Options_Custom_SelectedZone(XPerl_Custom_Config)
 			if (zone) then
@@ -2837,20 +2311,18 @@ end
 
 -- XPerl_Options_Custom_SetIcon
 function XPerl_Options_Custom_SetIcon()
-	self = XPerl_Custom_Config
-	local name = XPerl_Custom_Configdebuffs.debuff
-	local db = self.iconDB
-	if (db and name) then
-		local spellid = db and db[name]
-		if (spellid) then
-			local spellname, rank, icon = GetSpellInfo(spellid)
-			if (icon) then
-				XPerl_Custom_Config.icon:SetTexture(icon)
-				XPerl_Custom_Config.icon:Show()
-				return
-			end
+	local editor = XPerl_Custom_Config
+	if not editor.icon then return end
+	local spellid = XPerl_Options_Custom_SelectedDebuff(editor)
+	if spellid then
+		local _, _, icon = GetSpellInfo(spellid)
+		if icon then
+			editor.icon:SetTexture(icon)
+			editor.icon:Show()
+			return
 		end
 	end
+	editor.icon:Hide()
 end
 
 -- XPerl_Options_Custom_InitList
@@ -2888,11 +2360,9 @@ local function customOnUpdate(self, elspsed)
 				local old = db[name]
 				if (old) then										-- Only keep highest of ranked spells
 					local name2, rank2, icon2 = GetSpellInfo(old)
-					local num1 = strmatch("(%d+)", rank) or 0
-					local num2 = strmatch("(%d+)", rank2) or 0
-					num1 = num1 == "" and 0 or num1+0
-					num2 = num2 == "" and 0 or num2+0
-					if (num2 > num1) then
+					local num1 = tonumber(strmatch(rank or "", "(%d+)")) or 0
+					local num2 = tonumber(strmatch(rank2 or "", "(%d+)")) or 0
+					if (num1 > num2) then
 						db[name] = i
 					end
 				else
@@ -2918,6 +2388,7 @@ end
 
 -- XPerl_Options_Custom_StartIconDB
 function XPerl_Options_Custom_StartIconDB(self)
+	self.progress = self.progress or XPerl_Custom_ConfigiconCollect
 	self:SetScript("OnUpdate", customOnUpdate)
 	local db = XPerl_GetReusableTable()
 	self.iconDB = db
@@ -2928,7 +2399,9 @@ end
 
 -- XPerl_Options_Custom_CleanupIconDB
 function XPerl_Options_Custom_CleanupIconDB(self)
+	self:SetScript("OnUpdate", nil)
 	XPerl_FreeTable(self.iconDB, true)
+	self.iconDB = nil
 end
 
 -- XPerl_Options_Custom_StartIconDB
@@ -2940,8 +2413,7 @@ function XPerl_Options_Custom_ScanForIcons(self)
 		if (dbname) then
 			local list = XPerl_GetReusableTable()
 			for name,id in pairs(dbname) do
-				local success, ret = pcall(strfind, name, search)
-				if (success and ret) then
+				if strfind(name, search, 1, true) then
 					tinsert(list, id)
 					if (#list > 50) then
 						break
@@ -2953,7 +2425,6 @@ function XPerl_Options_Custom_ScanForIcons(self)
 				self.icons.icon = {}
 			end
 
-			local count = min(#list, 18)
 			local iconNum = 1
 			for i,spellid in ipairs(list) do
 				local spellid = list[i]
@@ -2973,7 +2444,8 @@ function XPerl_Options_Custom_ScanForIcons(self)
 							else
 								local zone = XPerl_Custom_ConfigNew_Zone:GetText()
 								if (zone and zone ~= "") then
-									local zones = XPerlDB.custom.zones
+									local zones = customZones(true)
+									if not zones then return end
 									if (not zones[zone]) then
 										zones[zone] = {}
 									end
@@ -3036,7 +2508,7 @@ function XPerl_Options_Custom_ScanForIcons(self)
 				end
 			end
 
-			for i = #list + 1,18 do
+			for i = iconNum,18 do
 				local icon = self.icons.icon[i]
 				if (icon) then
 					icon:Hide()
@@ -3058,8 +2530,9 @@ function XPerl_Options_Custom_OnDelete(self)
 	local zone = XPerl_Options_Custom_SelectedZone(self)
 	local spellid = XPerl_Options_Custom_SelectedDebuff(self)
 	if (zone and spellid) then
-		zones = XPerlDB.custom.zones
-		if (zones and zones[zone]) then
+		local zones = customZones()
+		if zones and zones[zone] and zones[zone][spellid] ~= nil then
+			zones = customZones(true)
 			zones[zone][spellid] = nil
 
 			if (not next(zones[zone])) then
@@ -3069,32 +2542,28 @@ function XPerl_Options_Custom_OnDelete(self)
 			XPerl_Custom_Config.listzone:FillList()
 			XPerl_Custom_Config.listdebuff:FillList()
 
+			if XPerl_Custom then XPerl_Custom:PLAYER_ENTERING_WORLD() end
 			XPerl_Options_Custom_Buttons(XPerl_Custom_Config)
 		end
 	end
 end
 
+local function selectedCustomKey(list)
+	if not list or not list.selection or not list.start then return end
+	local row = list.line[list.selection - list.start + 1]
+	if row and row:IsShown() then return row.key end
+end
+
 -- XPerl_Options_Custom_SelectedZone
 function XPerl_Options_Custom_SelectedZone(self)
-	local sel = self.listzone.selection
-	if (sel) then
-		local row = self.listzone.line[sel]
-		if (row) then
-			return row:GetText()
-		end
-	end
+	return selectedCustomKey(self.listzone)
 end
 
 -- XPerl_Options_Custom_SelectedDebuff
 function XPerl_Options_Custom_SelectedDebuff(self)
-	if (XPerl_Options_Custom_SelectedZone(self)) then
-		local sel = self.listdebuff.selection
-		if (sel) then
-			local row = self.listdebuff.line[sel]
-			if (row) then
-				return row.spellid
-			end
-		end
+	local zone = XPerl_Options_Custom_SelectedZone(self)
+	if zone and self.listdebuff and self.listdebuff.zone == zone then
+		return selectedCustomKey(self.listdebuff)
 	end
 end
 
@@ -3120,8 +2589,9 @@ if (XPerl_UpgradeSettings) then
 	-- For future upgrade of settings from old versions
 	local function UpgradeSettings(old, oldVersion)
 		if (not old.pet) then
-			old.pet = {}
-			XPerl_Pet_ConfigDefault(old)
+			local defaults = {}
+			XPerl_Defaults(defaults)
+			old.pet = defaults.pet
 		elseif (not old.pet.castBar) then
 			old.pet.castBar = {enable = 1}
 		end
@@ -3278,7 +2748,8 @@ if (XPerl_UpgradeSettings) then
 	end
 
 	-- XPerl_Options_UpgradeSettings()
-	function XPerl_Options_UpgradeSettings()
+	function XPerl_Options_UpgradeSettings(config)
+		local XPerlConfigNew = config or XPerlConfigNew
 		local oldVersion = XPerlConfigNew.ConfigVersion
 
 		-- Global config upgrade checks here:
@@ -3323,6 +2794,7 @@ if (XPerl_UpgradeSettings) then
 		UpgradeSettings = nil
 		XPerl_Options_UpgradeSettings = nil
 		flist = nil
+		return true
 	end
 end
 

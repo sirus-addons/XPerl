@@ -18,10 +18,8 @@ local UnitIsConnected = UnitIsConnected
 local UnitIsGhost = UnitIsGhost
 local UnitIsDead = UnitIsDead
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
-local UnitMana = UnitMana
-local UnitManaMax = UnitManaMax
+local UnitPower = UnitPower
 local UnitPowerType = UnitPowerType
-local GetNumRaidMembers = GetNumRaidMembers
 local GetDifficultyColor = GetDifficultyColor or GetQuestDifficultyColor
 
 local buffSetup
@@ -59,8 +57,8 @@ function XPerl_TargetTarget_OnLoad(self)
 		self:SetScript("OnUpdate", XPerl_TargetTargetTarget_OnUpdate)
 	end
 
-	XPerl_SecureUnitButton_OnLoad(self, self.partyid, XPerl_ShowGenericMenu)
-	XPerl_SecureUnitButton_OnLoad(self.nameFrame, self.partyid, XPerl_ShowGenericMenu)
+	XPerl_SecureUnitButton_OnLoad(self, self.partyid)
+	XPerl_SecureUnitButton_OnLoad(self.nameFrame, self.partyid)
 
 	--RegisterUnitWatch(self)
 
@@ -182,7 +180,7 @@ function XPerl_TargetTarget_UpdateDisplay(self,force)
 
 			-- Save these 2, so we know whether to update the frame later
 			self.targethp = UnitHealth(partyid)
-			self.targetmana = UnitMana(partyid)
+			self.targetmana = UnitPower(partyid)
 			self.afk = UnitIsAFK(partyid) and conf.showAFK
 
 			XPerl_SetUnitNameColor(self.nameFrame.text, partyid)
@@ -273,7 +271,7 @@ function XPerl_TargetTarget_OnUpdate(self, elapsed)
 
 	local partyid = self.partyid
 	local newHP = UnitHealth(partyid)
-	local newMana = UnitMana(partyid)
+	local newMana = UnitPower(partyid)
 	local newAFK = UnitIsAFK(partyid)
 
 	if ((newHP ~= self.targethp) or (newMana ~= self.targetmana) or (newAFK ~= self.afk)) then
@@ -380,6 +378,11 @@ end
 
 -- XPerl_TargetTarget_SetWidth
 function XPerl_TargetTarget_SetWidth(self)
+	if not self then return end
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_TargetTarget_SetWidth, self)
+		return
+	end
 
 	self.conf.size.width = max(0, self.conf.size.width or 0)
 	local bonus = self.conf.size.width
@@ -455,6 +458,10 @@ end
 
 -- XPerl_TargetTarget_Set_Bits
 function XPerl_TargetTarget_Set_Bits()
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_TargetTarget_Set_Bits)
+		return
+	end
 	if (not XPerl_TargetTarget) then
 		return
 	end

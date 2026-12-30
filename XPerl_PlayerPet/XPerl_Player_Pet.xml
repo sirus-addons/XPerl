@@ -24,12 +24,11 @@
 			</OnLoad>
 			<OnDragStart>
 				if (XPerlLocked == 0) then
-					XPerl_Player_Pet:StartMoving()
+					XPerl_StartMoving(XPerl_Player_Pet)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				XPerl_Player_Pet:StopMovingOrSizing()
-				XPerl_SavePosition(self)
+				XPerl_StopMoving(XPerl_Player_Pet)
 			</OnDragStop>
 		</Scripts>
 
@@ -54,12 +53,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							XPerl_Player_Pet:StartMoving()
+							XPerl_StartMoving(XPerl_Player_Pet)
 						end
 					</OnDragStart>
 					<OnDragStop>
-						XPerl_Player_Pet:StopMovingOrSizing()
-						XPerl_SavePosition(XPerl_Player_Pet)
+						XPerl_StopMoving(XPerl_Player_Pet)
 					</OnDragStop>
 				</Scripts>
 				<Size>
@@ -185,11 +183,11 @@
 							</OnLoad>
 							<OnDragStart>
 								if (XPerlLocked == 0) then
-									XPerl_Player_Pet:StartMoving()
+									XPerl_StartMoving(XPerl_Player_Pet)
 								end
 							</OnDragStart>
 							<OnDragStop>
-								XPerl_Player_Pet:StopMovingOrSizing()
+								XPerl_StopMoving(XPerl_Player_Pet)
 							</OnDragStop>
 							<OnEnter>
 								if (XPerlDB.tooltip.enable and self.tooltip) then

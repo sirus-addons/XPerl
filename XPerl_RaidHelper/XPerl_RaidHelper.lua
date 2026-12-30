@@ -312,7 +312,7 @@ end
 
 -- GetRaidIDByName
 local function GetRaidIDByName(name)
-	for i = 1, GetNumRaidMembers() do
+	for i = 1, XPerl_RaidCount() do
 		if (strlower(UnitName("raid"..i)) == strlower(name)) then
 			return i
 		end
@@ -333,7 +333,7 @@ end
 local function ValidateTankList()
 	for index,entry in pairs(XPerl_MainTanks) do
 		local found
-		for i = 1,GetNumRaidMembers() do
+		for i = 1,XPerl_RaidCount() do
 			if (strlower(UnitName("raid"..i)) == strlower(entry[2])) then
 				found = true
 				break
@@ -396,9 +396,9 @@ function XPerl_MTRosterChanged()
 		end
 
 		-- Scan roster, adding any new ones, and removing found ones from old tanks list
-		for i = 1,GetNumRaidMembers() do
+		for i = 1,XPerl_RaidCount() do
 			local unitid = "raid"..i
-			if (GetPartyAssignment("maintank", unitid)) then
+			if (GetPartyAssignment("maintank", unitid) or UnitGroupRolesAssigned(unitid) == "TANK") then
 				local name = UnitName(unitid)
 				if (name ~= UNKNOWN) then
 					if (oldBlizzardNames[name]) then
@@ -441,7 +441,7 @@ function XPerl_MTRosterChanged()
 		-- If no defined tanks, then make a list from the warriors in raid
 
 		if (blizzMTanks == 0 and conf.NoAutoList == 0 and not inBattlegrounds()) then
-			for i = 1,GetNumRaidMembers() do
+			for i = 1,XPerl_RaidCount() do
 				local id = "raid"..i
 				if (select(2, UnitClass(id)) == "WARRIOR") then
 					tinsert(MainTanks, new(i, UnitName(id)))
@@ -470,7 +470,7 @@ local function ProcessCTRAMessage(unitName, msg)
 		if (num and name) then
 			num = tonumber(num)
 			local mtID = 0
-			for i = 1, GetNumRaidMembers() do
+			for i = 1, XPerl_RaidCount() do
 				if (strlower(UnitName("raid"..i)) == strlower(name)) then
 					mtID = i
 					break
@@ -536,9 +536,9 @@ function XPerl_ParseCTRA(nick, msg, func)
 end
 
 -- CHAT_MSG_ADDON
-function Events:CHAT_MSG_ADDON()
-	if (arg1 == "CTRA" and arg3 == "RAID") then
-		XPerl_ParseCTRA(arg4, arg2, ProcessCTRAMessage)
+function Events:CHAT_MSG_ADDON(prefix, message, channel, sender)
+	if (prefix == "CTRA" and (channel == "RAID" or channel == "INSTANCE_CHAT")) then
+		XPerl_ParseCTRA(sender, message, ProcessCTRAMessage)
 	end
 end
 
@@ -674,11 +674,11 @@ local function Registration()
 			"PLAYER_REGEN_DISABLED",
 			"PLAYER_ENTERING_WORLD",
 			"CHAT_MSG_ADDON",
-			"UNIT_DYNAMIC_FLAGS",
+			"UNIT_FLAGS",
 			"UNIT_FACTION"}
 
 	for i,a in pairs(list) do
-		if (GetNumRaidMembers() > 0 and conf.RaidHelper == 1) then
+		if (XPerl_RaidCount() > 0 and conf.RaidHelper == 1) then
 			XPerl_Frame:RegisterEvent(a)
 		else
 			XPerl_Frame:UnregisterEvent(a)
@@ -699,7 +699,7 @@ function XPerl_EnableDisable()
 		return
 	end
 
-	if (XPerlConfigHelper and conf and conf.RaidHelper == 1 and GetNumRaidMembers() > 0) then
+	if (XPerlConfigHelper and conf and conf.RaidHelper == 1 and XPerl_RaidCount() > 0) then
 		if (not XPerl_Frame:IsShown()) then
 			XPerl_Frame:Show()
 			XPerl_Frame:SetScript("OnUpdate", OnUpdate)
@@ -729,9 +729,8 @@ function XPerl_EnableDisable()
 	XPerl_MTRosterChanged()
 end
 
--- RAID_ROSTER_UPDATE
-function Events:RAID_ROSTER_UPDATE()
-	if (GetNumRaidMembers() == 0) then
+function Events:GROUP_ROSTER_UPDATE()
+	if (XPerl_RaidCount() == 0) then
 		del(MainTanks, 1)
 		MainTanks = new()
 		del(BlizzardMainTanks)
@@ -755,8 +754,7 @@ end
 
 Events.UNIT_MAXHEALTH = Events.UNIT_HEALTH
 
--- UNIT_DYNAMIC_FLAGS
-function Events:UNIT_DYNAMIC_FLAGS(u)
+function Events:UNIT_FLAGS(u)
 	if (strfind(u, "^raid%d")) then
 		for k,unit in pairs(XUnits) do
 			if (unit.type == "MT") then
@@ -779,7 +777,7 @@ function Events:UNIT_DYNAMIC_FLAGS(u)
 	end
 end
 
-Events.UNIT_FACTION = Events.UNIT_DYNAMIC_FLAGS
+Events.UNIT_FACTION = Events.UNIT_FLAGS
 
 -- CheckArrowPosition
 local function CheckArrowPosition()
@@ -1041,7 +1039,7 @@ function XPerl_MakeTankList()
 		pendingTankListChange = nil
 	end
 
-	if (not XPerlConfigHelper or (conf and conf.RaidHelper == 0) or GetNumRaidMembers() == 0) then
+	if (not XPerlConfigHelper or (conf and conf.RaidHelper == 0) or XPerl_RaidCount() == 0) then
 		XPerl_SetFrameSizes()
 		return
 	end
@@ -1208,6 +1206,10 @@ end
 
 -- XPerl_SetFrameSizes
 function XPerl_SetFrameSizes()
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_SetFrameSizes)
+		return
+	end
 	conf = XPerlConfigHelper
 	local tanks = MainTankCount
 
@@ -1260,6 +1262,7 @@ function XPerl_Toggle_UseCTRATargets()
 end
 
 function XPerl_Toggle_MTTargets()
+	if InCombatLockdown() then return end
 	if (conf.MTTargetTargets == 1) then
 		conf.MTTargetTargets = 0
 	else
@@ -1274,6 +1277,7 @@ end
 
 -- XPerl_Toggle_ToggleLabels
 function XPerl_Toggle_ToggleLabels()
+	if InCombatLockdown() then return end
 	if (conf.MTLabels == 1) then
 		conf.MTLabels = 0
 	else
@@ -1288,6 +1292,7 @@ function XPerl_Toggle_ToggleLabels()
 end
 
 function XPerl_Toggle_ShowMT()
+	if InCombatLockdown() then return end
 	if (conf.ShowMT == 1) then
 		conf.ShowMT = 0
 	else

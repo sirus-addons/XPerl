@@ -27,6 +27,41 @@ function XPerl_SetModuleRevision(rev)
 		end
 	end
 end
+local raidClasses = {"WARRIOR", "ROGUE", "HUNTER", "MAGE", "WARLOCK", "PRIEST", "DRUID", "SHAMAN", "PALADIN", "DEATHKNIGHT", "MONK"}
+XPerl_RaidClassCount = #raidClasses
+
+function XPerl_NormalizeRaidClasses(raid)
+	local classes = type(raid.class) == "table" and raid.class or {}
+	local missing, ordered = {}, {}
+	for _, name in ipairs(raidClasses) do
+		missing[name] = true
+	end
+	for i = 1, XPerl_RaidClassCount do
+		local item = classes[i]
+		if (type(item) == "table" and missing[item.name]) then
+			ordered[#ordered + 1] = item
+			missing[item.name] = nil
+		end
+	end
+	if (not next(missing)) then
+		return
+	end
+	for _, name in ipairs(raidClasses) do
+		if (missing[name]) then
+			ordered[#ordered + 1] = {name = name, enable = 1}
+		end
+	end
+	raid.class = ordered
+end
+
+function XPerl_RaidCount()
+	return IsInRaid() and GetNumGroupMembers() or 0
+end
+
+function XPerl_IsRaidOfficer()
+	return IsInRaid() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+end
+
 local AddRevision = XPerl_SetModuleRevision
 
 XPerl_SetModuleRevision("$Revision: 384 $")
@@ -34,34 +69,6 @@ XPerl_SetModuleRevision("$Revision: 384 $")
 function XPerl_Notice(...)
 	if (DEFAULT_CHAT_FRAME) then
 		DEFAULT_CHAT_FRAME:AddMessage(XPerl_ProductName.." - |c00FFFF80"..format(...))
-	end
-end
-
-do
-	local function DisableOther(modName, issues)
-		local name, title, notes, enabled = GetAddOnInfo(modName)
-		if (name and enabled) then
-			DisableAddOn(modName)
-			local notice = "Disabled '"..modName.."' addon. It is not compatible or needed with X-Perl"
-			if (issues) then
-				notice = notice..", and creates display issues."
-			end
-			XPerl_Notice(notice)
-		end
-	end
-
-	DisableOther("PerlButton")		-- PerlButton was made for Nymbia's Perl UnitFrames. We have our own minimap button
-	DisableOther("WT_ZoningTimeFix", true)
-
-	local name,_,_,enabled,loadable = GetAddOnInfo("XPerl_Party")
-	if (enabled) then
-		DisableOther("CT_PartyBuffs", true)
-	end
-
-	local name,_,_,enabled,loadable = GetAddOnInfo("XPerl_GrimReaper")
-	if (enabled) then
-		DisableAddOn("XPerl_GrimReaper")
-		XPerl_Notice("Disabled XPerl_GrimReaper. This has been replaced by a standalone version 'GrimReaper' available on the WoW Ace Updater or from files.wowace.com")
 	end
 end
 
@@ -75,34 +82,45 @@ function XPerl_RequestConfig(getConfig, rev)
 	AddRevision(rev)
 end
 
+local configSections = {"player", "pet", "colour", "target", "targettarget", "focus", "party", "partypet", "raid",
+	"rangeFinder", "highlight", "highlightDebuffs", "buffs", "buffHelper", "bar", "minimap", "transparency"}
+
+local function HasConfigSections(set)
+	if type(set) ~= "table" then return false end
+	for _, section in ipairs(configSections) do
+		if type(set[section]) ~= "table" then return false end
+	end
+	return true
+end
+
 -- CurrentConfig()
 local function CurrentConfig()
 	local ret
 
-	local function QuickValidate(set)
-		return set.player and set.pet and set.colour and set.target and set.targettarget and set.focus and set.party and set.partypet and set.raid and set.rangeFinder and set.highlight and set.highlightDebuffs and set.buffs and set.buffHelper and set.bar
+	local function CompleteConfig(set)
+		if HasConfigSections(set) then return set end
+		local defaults = {}
+		XPerl_Defaults(defaults)
+		if type(set) ~= "table" then return defaults end
+		for key, value in pairs(defaults) do
+			if type(value) == "table" and type(set[key]) ~= "table" then
+				set[key] = value
+			end
+		end
+		return set
 	end
 
+	if (not XPerlConfigNew) then return CompleteConfig() end
 	if (XPerlConfigSavePerCharacter) then
 		if (not XPerlConfigNew[GetRealmName()]) then
 			XPerlConfigNew[GetRealmName()] = {}
 		end
 
-		if (not XPerlConfigNew[GetRealmName()][playerName] or not QuickValidate(XPerlConfigNew[GetRealmName()][playerName])) then
-			local new = {}
-			XPerl_Defaults(new)
-			XPerlConfigNew[GetRealmName()][playerName] = new		-- TODO use last used config
-		end
-
-		ret = XPerlConfigNew[GetRealmName()][playerName]
+		ret = CompleteConfig(XPerlConfigNew[GetRealmName()][playerName])
+		XPerlConfigNew[GetRealmName()][playerName] = ret
 	else
-		if (not XPerlConfigNew.global or not QuickValidate(XPerlConfigNew.global)) then
-			local new = {}
-			XPerl_Defaults(new)
-			XPerlConfigNew.global = new					-- TODO use last used config
-		end
-
-		ret = XPerlConfigNew.global
+		ret = CompleteConfig(XPerlConfigNew.global)
+		XPerlConfigNew.global = ret
 	end
 
 	return ret
@@ -111,6 +129,8 @@ end
 -- GiveConfig
 local function GiveConfig()
 	conf = CurrentConfig()
+	if conf.showTutorials == 0 then conf.showTutorials = false end
+	XPerl_NormalizeRaidClasses(conf.raid)
 	XPerlDB = conf
 
 	if (conf.minimap.minimapPos == nil) then
@@ -129,6 +149,7 @@ XPerl_GiveConfig = GiveConfig
 
 -- XPerl_ResetDefaults
 function XPerl_ResetDefaults()
+	if not XPerlConfigNew then return end
 
 	local conf = {}
 
@@ -171,30 +192,22 @@ end
 
 -- ImportOldConfigs()
 local function ImportOldConfigs()
+	local config = {}
 	if (XPerlConfig_Global) then
-		-- Convert old global configs
-		XPerlConfigNew = {}
-
 		for realm,realmList in pairs(XPerlConfig_Global) do
-			XPerlConfigNew[realm] = {}
+			config[realm] = {}
 			for player,settings in pairs(realmList) do
-				XPerlConfigNew[realm][player] = XPerl_ImportOldConfig(settings)
+				local converted = XPerl_ImportOldConfig(settings)
+				if not HasConfigSections(converted) then return end
+				config[realm][player] = converted
 			end
 		end
-
-		XPerlConfig_Global = nil
 	end
 	if (XPerlConfig) then
-		-- Convert old config
-		if (not XPerlConfigNew) then
-			XPerlConfigNew = {}
-		end
-
-		if (XPerlConfig) then
-			XPerlConfigNew.global = XPerl_ImportOldConfig(XPerlConfig)
-			XPerlConfig = nil
-		end
+		config.global = XPerl_ImportOldConfig(XPerlConfig)
+		if not HasConfigSections(config.global) then return end
 	end
+	return config
 end
 
 -- XPerl_UnitEvents
@@ -228,53 +241,26 @@ function XPerl_UnitEvents(self, eventArray, eventList)
 end
 
 -- XPerl_UnitEvent
-local function XPerl_UnitEvent(unit, event, a, b, c, d)
+local function XPerl_UnitEvent(unit, event, ...)
 	local a = unitEvents[unit]
-	if (a) then
-		local selves = a[event]
-		if (selves) then
-			local array = a.array
-			if (array) then
-				for k,v in pairs(selves) do
-					array[event](v, a, b, c, d)
-				end
-				return true
-			end
+	local selves = a and a[event]
+	if (selves) then
+		for i, frame in ipairs(selves) do
+			a.array[event](frame, ...)
 		end
+		return true
 	end
 end
 
 -- XPerl_RegisterBasics
 function XPerl_RegisterBasics(self, eventArray)
-
-        --WoW 4.0 UNIT_POWER change, thanks Brounks helps me fix this.
-        
-        
-        --local events = {"UNIT_POWER", "UNIT_MAXPOWER", "UNIT_HEALTH", "UNIT_MAXHEALTH",
-        --                "UNIT_LEVEL", "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE"}
-
-        --if (self ~= XPerl_Player or not GetCVarBool("predictedPower")) then
-        --        tinsert(events, "UNIT_POWER")
-        --end
-   
-	local events = {"UNIT_RAGE", "UNIT_MAXRAGE", "UNIT_MAXENERGY",
-			"UNIT_MAXMANA", "UNIT_MAXRUNIC_POWER", "UNIT_POWER", "UNIT_MAXPOWER",
-			"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_LEVEL", "UNIT_DISPLAYPOWER",
-			"UNIT_NAME_UPDATE"}
-
-        if (self ~= XPerl_Player or not GetCVarBool("predictedPower")) then
-                tinsert(events, "UNIT_MANA")
-                tinsert(events, "UNIT_ENERGY")
-                tinsert(events, "UNIT_RUNIC_POWER")
-                tinsert(events, "UNIT_POWER")
-        end
-               
-	XPerl_UnitEvents(self, eventArray, events)
+	XPerl_UnitEvents(self, eventArray, {"UNIT_POWER", "UNIT_MAXPOWER", "UNIT_HEALTH",
+			"UNIT_MAXHEALTH", "UNIT_LEVEL", "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE"})
 end
 
 -- onEventPostSetup
 local function onEventPostSetup(self, event, unit, ...)
-	if (unit and XPerl_UnitEvent(unit, event, unit, ...)) then
+	if (unit and XPerl_UnitEvent(unit, event, ...)) then
 		return
 	end
 
@@ -343,23 +329,15 @@ local function startupCheckSettings(self,event)
 	playerName = UnitName("player")
 	self:UnregisterEvent(event)
 
-	local newUser = not XPerlConfigNew and not XPerlConfig
+	local newUser = not XPerlConfigNew and not XPerlConfig and not XPerlConfig_Global
 
-	if (not XPerlConfigNew) then
-		if (XPerlConfig_Global or XPerlConfig) then
-			XPerl_pcall(ImportOldConfigs)
-		else
-			XPerlConfigNew = {}
-		end
+	if newUser then
+		XPerlConfigNew = {ConfigVersion = XPerl_VersionNumber}
+	elseif not XPerlConfigNew or XPerlConfigNew.ConfigVersion ~= XPerl_VersionNumber then
+		XPerl_pcall(XPerl_UpgradeSettings)
 	end
 
 	GiveConfig()
-
-	-- Variable checking only occurs for new install and version number change
-	if (not XPerlConfigNew.ConfigVersion or XPerlConfigNew.ConfigVersion ~= XPerl_VersionNumber) then
-		XPerl_pcall(XPerl_UpgradeSettings)
-		XPerlConfigNew.ConfigVersion = XPerl_VersionNumber
-	end
 
 	ImportOldConfigs = nil
 	XPerl_ImportOldConfig = nil
@@ -368,7 +346,7 @@ local function startupCheckSettings(self,event)
 	XPerl_pcall(XPerl_ValidateSettings)
 
 	if (newUser) then
-		conf.ShowTutorials = true
+		conf.showTutorials = true
 	end
 
 	XPerl_Init()
@@ -390,16 +368,6 @@ function XPerl_Globals_OnEvent(self, event, ...)
 	if (event == "VARIABLES_LOADED") then
 		self:UnregisterEvent(event)
 
-		-- Tell DHUD to hide Blizzard default Player and Target frames
-		if (type(DHUD_Config) == "table") then
-			if (XPerl_Player) then
-				DHUD_Config["bplayer"] = 0
-			end
-			if (XPerl_Target) then
-				DHUD_Config["btarget"] = 0
-			end
-		end
-
 		--XPerl_Init()
 		--XPerl_BlizzFrameDisable = nil
 		--XPerl_RegisterLDB()
@@ -408,7 +376,7 @@ function XPerl_Globals_OnEvent(self, event, ...)
 		self:UnregisterEvent(event)
 		startupCheckSettings(self,event)
 		XPerl_MinimapButton_Init(LibStub("LibDBIcon-1.0"):GetMinimapButton("X-Perl UnitFrames"))
-		XPerl_Load_LQHLHC()			-- Load LibHealComm / LibQuickHealth
+		XPerl_InitHealPrediction()
 
 	elseif (event == "PLAYER_ENTERING_WORLD") then
 		self:UnregisterEvent(event)
@@ -426,6 +394,7 @@ end
 
 -- XPerl_SetMyGlobal
 function XPerl_SetMyGlobal()
+	if not XPerlConfigNew then return end
 	local realm = GetRealmName()
 
 	if (not lastConfigMode and XPerlConfigSavePerCharacter) then
@@ -435,18 +404,16 @@ function XPerl_SetMyGlobal()
 		if (XPerlConfigNew.global) then
 			XPerlConfigNew[realm][playerName] = XPerl_CopyTable(XPerlConfigNew.global)
 		else
-			XPerl_LoadOptions()
 			XPerlConfigNew[realm][playerName] = {}
-			XPerl_Options_Defaults(XPerlConfigNew[realm][playerName])
+			XPerl_Defaults(XPerlConfigNew[realm][playerName])
 		end
 
 	elseif (lastConfigMode and not XPerlConfigSavePerCharacter) then
 		if (XPerlConfigNew[realm] and XPerlConfigNew[realm][playerName]) then
 			XPerlConfigNew.global = XPerl_CopyTable(XPerlConfigNew[realm][playerName])
 		else
-			XPerl_LoadOptions()
 			XPerlConfigNew.global = {}
-			XPerl_Options_Defaults(XPerlConfigNew.global)
+			XPerl_Defaults(XPerlConfigNew.global)
 		end
 	end
 
@@ -455,14 +422,40 @@ function XPerl_SetMyGlobal()
 	GiveConfig()
 end
 
+function XPerl_TutorialAvailable()
+	if IsAddOnLoaded("XPerl_Tutorial") then return true end
+	local name, _, _, enabled, loadable = GetAddOnInfo("XPerl_Tutorial")
+	return not not (name and enabled and loadable)
+end
+
+local function LoadOptionsModule()
+	local unit = UnitName("player")
+	local disabled
+	if unit then
+		for i = 1, GetNumAddOns() do
+			if GetAddOnInfo(i) == "XPerl_Options" then
+				if GetAddOnEnableState(unit, i) == 0 then
+					EnableAddOn(i, unit)
+					disabled = i
+				end
+				break
+			end
+		end
+	end
+	local called, loaded, reason = pcall(LoadAddOn, disabled or "XPerl_Options")
+	if disabled then DisableAddOn(disabled, unit) end
+	if not called then return nil, loaded end
+	return loaded, reason
+end
+
 -- XPerl_LoadOptions
 function XPerl_LoadOptions()
 	if (not IsAddOnLoaded("XPerl_Options")) then
-		EnableAddOn("XPerl_Options")
-		local ok, reason = LoadAddOn("XPerl_Options")
+		local ok, reason = LoadOptionsModule()
 
 		if (not ok) then
 			XPerl_Notice("Failed to load X-Perl Options ("..tostring(reason)..")")
+			return
 		else
 			collectgarbage()			-- Reclaims about 1.4Mb from loading options
 		end
@@ -473,24 +466,27 @@ end
 
 -- XPerl_ImportOldConfig
 function XPerl_ImportOldConfig(old)
-	if (XPerl_LoadOptions()) then
-		return XPerl_Options_ImportOldConfig(old)
-	end
-
-	return {}
-end
-
--- XPerl_Defaults()
-function XPerl_Defaults(new)
-	if (XPerl_LoadOptions()) then
-		XPerl_Options_Defaults(new)
+	if type(old) == "table" and XPerl_Options_ImportOldConfig then
+		return XPerl_Options_ImportOldConfig(XPerl_CopyTable(old))
 	end
 end
 
--- XPerl_UpgradeSettings
 function XPerl_UpgradeSettings()
-	if (XPerl_LoadOptions()) then
-		XPerl_Options_UpgradeSettings()
+	if not XPerl_LoadOptions() or not XPerl_Options_UpgradeSettings then return end
+	local importing = not XPerlConfigNew
+	local config
+	if importing then
+		config = ImportOldConfigs()
+		if not config then return end
+	else
+		config = XPerl_CopyTable(XPerlConfigNew)
+	end
+	if not XPerl_Options_UpgradeSettings(config) then return end
+	config.ConfigVersion = XPerl_VersionNumber
+	XPerlConfigNew = config
+	if importing then
+		XPerlConfig_Global = nil
+		XPerlConfig = nil
 	end
 end
 

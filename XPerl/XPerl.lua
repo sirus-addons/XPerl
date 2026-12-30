@@ -31,8 +31,8 @@ local UnitIsTapped = UnitIsTapped
 local UnitIsVisible = UnitIsVisible
 local UnitPlayerControlled = UnitPlayerControlled
 local UnitReaction = UnitReaction
-local GetNumRaidMembers = GetNumRaidMembers
-local GetNumPartyMembers = GetNumPartyMembers
+local XPerl_RaidCount = XPerl_RaidCount
+local GetNumSubgroupMembers = GetNumSubgroupMembers
 local GetRaidRosterInfo = GetRaidRosterInfo
 local largeNumDiv = XPERL_LOC_LARGENUMDIV
 local largeNumTag = XPERL_LOC_LARGENUMTAG
@@ -42,7 +42,6 @@ local hugeNumDiv10 = hugeNumDiv * 10
 local largeNumDiv100 = largeNumDiv * 100
 local ArcaneExclusions = XPerl_ArcaneExclusions
 local GetDifficultyColor = GetDifficultyColor or GetQuestDifficultyColor
-local is_cata = select(4, _G.GetBuildInfo()) >= 40000
 
 ------------------------------------------------------------------------------
 -- Re-usable tables
@@ -578,24 +577,16 @@ end
 
 -- XPerl_BlizzFrameDisable
 function XPerl_BlizzFrameDisable(self)
-	if (self) then
-		UnregisterUnitWatch(self)		-- Should stop Archaeologist from re-showing target frame
-		self:UnregisterAllEvents()
-		self:Hide()
-		-- Make it so it won't be visible, even if shown by another mod
-		self:ClearAllPoints()
-		self:SetPoint("BOTTOMLEFT", UIParent, "TOPLEFT", -400, 500)
-
-		local healthBar = _G[self:GetName().."HealthBar"]
-		if (healthBar) then
-			healthBar:UnregisterAllEvents()
-		end
-
-		local manaBar = _G[self:GetName().."ManaBar"]
-		if (manaBar) then
-			manaBar:UnregisterAllEvents()
-		end
+	if not self then
+		return
 	end
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_BlizzFrameDisable, self)
+		return
+	end
+	UnregisterUnitWatch(self)
+	RegisterStateDriver(self, "visibility", "hide")
+	self:Hide()
 end
 
 -- smoothColor
@@ -810,7 +801,8 @@ end
 
 -- XPerl_UnlockFrames
 function XPerl_UnlockFrames()
-	XPerl_LoadOptions()
+	if InCombatLockdown() then XPerl_Notice(ERR_NOT_IN_COMBAT) return end
+	if not XPerlConfigNew or not XPerl_LoadOptions() or not XPerl_Options then return end
 
 	XPerlLocked = 0
 
@@ -849,6 +841,10 @@ end
 
 -- XPerl_LockFrames
 function XPerl_LockFrames()
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_LockFrames)
+		return
+	end
 	XPerlLocked = 1
 	if (XPerl_Options) then
 		XPerl_Options.Fading = "out"
@@ -1135,15 +1131,11 @@ function XPerl_MinimapButton_Details(tt)
 		end
 	end
 
-	if (GetRealNumRaidMembers) then
-		if (GetNumRaidMembers() > 0 and GetRealNumRaidMembers() > 0) then
-			if (select(2, IsInInstance()) == "pvp") then
-				tt:AddLine(format(XPERL_MINIMAP_HELP3, GetRealNumRaidMembers(), GetRealNumPartyMembers()))
-
-				if (IsRealPartyLeader()) then
-					tt:AddLine(XPERL_MINIMAP_HELP4)
-				end
-			end
+	if (IsInRaid() and IsInGroup(LE_PARTY_CATEGORY_HOME) and select(2, IsInInstance()) == "pvp") then
+		local count = IsInRaid(LE_PARTY_CATEGORY_HOME) and GetNumGroupMembers(LE_PARTY_CATEGORY_HOME) or 0
+		tt:AddLine(format(XPERL_MINIMAP_HELP3, count, GetNumSubgroupMembers(LE_PARTY_CATEGORY_HOME)))
+		if (UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME)) then
+			tt:AddLine(XPERL_MINIMAP_HELP4)
 		end
 	end
 
@@ -1151,18 +1143,20 @@ function XPerl_MinimapButton_Details(tt)
 		local showDiff = IsShiftKeyDown()
 
 		local allAddonsCPU = 0
-		for i = 1,GetNumAddOns() do
-			allAddonsCPU = allAddonsCPU + GetAddOnCPUUsage(i)
+		if UpdateAddOnCPUUsage and GetAddOnCPUUsage then
+			UpdateAddOnCPUUsage()
+			for i = 1, GetNumAddOns() do
+				allAddonsCPU = allAddonsCPU + (GetAddOnCPUUsage(i) or 0)
+			end
 		end
 
 		-- Show X-Perl memory usage
 		UpdateAddOnMemoryUsage()
-		UpdateAddOnCPUUsage()
 		local totalKB, totalCPU, diffKB, diff = 0, 0, 0
 		local cpuText = ""
 		for k,v in pairs(xpModList) do
 			local usedKB = GetAddOnMemoryUsage(v)
-			local usedCPU = GetAddOnCPUUsage(v)
+			local usedCPU = allAddonsCPU > 0 and GetAddOnCPUUsage(v) or 0
 			if ((usedKB or 0) > 0) then
 				totalKB = totalKB + usedKB
 				totalCPU = totalCPU + usedCPU
@@ -1172,7 +1166,7 @@ function XPerl_MinimapButton_Details(tt)
 				end
 
 				if (showDiff) then
-					diff = usedKB - xpStartupMemory[v]
+				diff = usedKB - (xpStartupMemory[v] or 0)
 					diffKB = diffKB + diff
 					tt:AddDoubleLine(format(" %s", v), format("%.1fkb (%s%.1fkb|r)%s", usedKB, DiffColour(diff / 500), diff, cpuText), 1, 1, 0.5, 1, 1, 1)
 				else
@@ -1194,7 +1188,7 @@ function XPerl_MinimapButton_Details(tt)
 			tt:AddDoubleLine(" XPerl_Options", format("%.1fkb", usedKB), 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
 		end
 
-		if (totalCPU > 0) then
+		if (totalCPU > 0 and allAddonsCPU > 0) then
 			tt:AddDoubleLine(" XPerl CPU Usage Comparison", format("%.2f%%", 100 * (totalCPU / allAddonsCPU)), 0.5, 0.5, 1, 0.5, 0.5, 1)
 		end
 	end
@@ -1210,7 +1204,6 @@ local ManaColours = {
 	[1] = "rage",
 	[2] = "focus",
 	[3] = "energy",
-	[4] = "happiness",
 	[5] = "runes",
 	[6] = "runic_power",
 }
@@ -1219,9 +1212,12 @@ function XPerl_SetManaBarType(self)
 	if (m and not self.statsFrame.greyMana) then
 		local unit = self.partyid		-- SecureButton_GetUnit(self)
 		if (unit) then
-			local p = UnitPowerType(unit)
+			local p, token, r, g, b = UnitPowerType(unit)
 			if (p) then
-				local c = conf.colour.bar[ManaColours[p]]
+				local c = conf.colour.bar[ManaColours[p]] or PowerBarColor[token] or PowerBarColor[p]
+				if (not c and r and g and b) then
+					c = {r = r, g = g, b = b}
+				end
 				if (c) then
 					m:SetStatusBarColor(c.r, c.g, c.b, 1)
 					m.bg:SetVertexColor(c.r, c.g, c.b, 0.25)
@@ -1499,6 +1495,15 @@ function XPerl_DebufHighlightInit()
 			return Curses.Magic or Curses.Poison or Curses.Disease or show
 		end
 
+	elseif (playerClass == "MONK") then
+		getShow = function(Curses)
+			if (not conf.highlightDebuffs.class) then
+				return Curses.Magic or Curses.Curse or Curses.Poison or Curses.Disease
+			end
+			local healer = C_Talent.GetCurrentSpecTabIndex() == SPEC_MONK_MISTWEAVER
+			return (healer and Curses.Magic) or Curses.Poison or Curses.Disease
+		end
+
 	elseif (playerClass == "SHAMAN") then
 		getShow = function(Curses)
 			local show
@@ -1666,6 +1671,37 @@ function XPerl_GetSavePositionTable(create)
 end
 
 
+local movingFrames = {}
+
+function XPerl_StartMoving(frame, raise)
+	if InCombatLockdown() or movingFrames[frame] or not frame:IsMovable() then return end
+	movingFrames[frame] = {strata = raise and frame:GetFrameStrata()}
+	if raise then frame:SetFrameStrata("DIALOG") end
+	frame:StartMoving()
+end
+
+function XPerl_StopMoving(frame)
+	local move = movingFrames[frame]
+	if not move then return end
+	if InCombatLockdown() then
+		if not move.drop and frame:GetLeft() and frame:GetTop() then
+			move.drop = {frame:GetPoint(1)}
+		end
+		XPerl_QueueOutOfCombat(XPerl_StopMoving, frame)
+		return
+	end
+	movingFrames[frame] = nil
+	frame:StopMovingOrSizing()
+	if move.strata then frame:SetFrameStrata(move.strata) end
+	if move.drop and move.drop[1] then
+		frame:ClearAllPoints()
+		frame:SetPoint(unpack(move.drop, 1, 5))
+	end
+	if not frame:GetLeft() or not frame:GetTop() then return end
+	if frame == XPerl_Player then XPerl_SwitchAnchor(frame, "TOPLEFT") end
+	XPerl_SavePosition(frame)
+end
+
 -- XPerl_SavePosition
 function XPerl_SavePosition(self, onlyIfEmpty)
 	local name = self:GetName()
@@ -1701,7 +1737,7 @@ end
 
 -- XPerl_RestorePosition
 function XPerl_RestorePosition(self)
-	if (XPerlConfigNew.savedPositions) then
+	if (XPerlConfigNew and XPerlConfigNew.savedPositions) then
 		local name = self:GetName()
 		if (name) then
 			local table = XPerl_GetSavePositionTable()
@@ -1760,43 +1796,41 @@ function XPerl_RestoreAllPositions()
 	end
 end
 
-local BuffExceptions
-if is_cata then--If client is cataclysm client, use these buff exceptions
-	BuffExceptions = {
+local BuffExceptions = {
 	PRIEST = {
-		[GetSpellInfo(774)] = true,					-- Rejuvenation
-		[GetSpellInfo(8936)] = true,				-- Regrowth
-		[GetSpellInfo(33076)] = true,				-- Prayer of Mending
+		[XPerl_SpellKey(774)] = true,					-- Rejuvenation
+		[XPerl_SpellKey(8936)] = true,				-- Regrowth
+		[XPerl_SpellKey(33076)] = true,				-- Prayer of Mending
 	},
 	DRUID = {
-		[GetSpellInfo(139)] = true,					-- Renew
+		[XPerl_SpellKey(139)] = true,					-- Renew
 	},
 	WARLOCK = {
-		[GetSpellInfo(20707)] = true,				-- Soulstone Resurrection
+		[XPerl_SpellKey(20707)] = true,				-- Soulstone Resurrection
 	},
 	HUNTER = {
 		
-		[GetSpellInfo(13165)] = "HUNTER",			-- Aspect of the Hawk
-		[GetSpellInfo(5118)] = "HUNTER",			-- Aspect of the Cheetah
-		[GetSpellInfo(13159)] = true,				-- Aspect of the Pack
-		[GetSpellInfo(20043)] = true,				-- Aspect of the Wild
-		[GetSpellInfo(61648)] = "HUNTER",			-- Aspect of the Beast
+		[XPerl_SpellKey(13165)] = "HUNTER",			-- Aspect of the Hawk
+		[XPerl_SpellKey(5118)] = "HUNTER",			-- Aspect of the Cheetah
+		[XPerl_SpellKey(13159)] = true,				-- Aspect of the Pack
+		[XPerl_SpellKey(20043)] = true,				-- Aspect of the Wild
+		[XPerl_SpellKey(61648)] = "HUNTER",			-- Aspect of the Beast
 		-- [GetSpellInfo(13163)] = "HUNTER",			-- Aspect of the Monkey
-		[GetSpellInfo(19506)] = true,				-- Trueshot Aura
-		[GetSpellInfo(5384)] = "HUNTER",			-- Feign Death
+		[XPerl_SpellKey(19506)] = true,				-- Trueshot Aura
+		[XPerl_SpellKey(5384)] = "HUNTER",			-- Feign Death
 	},
 	ROGUE = {
-		[GetSpellInfo(1784)] = "ROGUE",				-- Stealth
-		[GetSpellInfo(1856)] = "ROGUE",			-- Vanish
-		[GetSpellInfo(2983)] = "ROGUE",			-- Sprint
-		[GetSpellInfo(13750)] = "ROGUE",			-- Adrenaline Rush
-		[GetSpellInfo(13877)] = "ROGUE",			-- Blade Flurry
+		[XPerl_SpellKey(1784)] = "ROGUE",				-- Stealth
+		[XPerl_SpellKey(1856)] = "ROGUE",			-- Vanish
+		[XPerl_SpellKey(2983)] = "ROGUE",			-- Sprint
+		[XPerl_SpellKey(13750)] = "ROGUE",			-- Adrenaline Rush
+		[XPerl_SpellKey(13877)] = "ROGUE",			-- Blade Flurry
 	},
 	PALADIN = {
-		[GetSpellInfo(20154)] = true,				-- Seal of Righteousness
-		[GetSpellInfo(20165)] = true,				-- Seal of Insight
-		[GetSpellInfo(20164)] = true,				-- Seal of Justice
-		[GetSpellInfo(31801)] = true,				-- Seal of Truth
+		[XPerl_SpellKey(20154)] = true,				-- Seal of Righteousness
+		[XPerl_SpellKey(20165)] = true,				-- Seal of Insight
+		[XPerl_SpellKey(20164)] = true,				-- Seal of Justice
+		[XPerl_SpellKey(31801)] = true,				-- Seal of Truth
 		-- [GetSpellInfo(20375)] = true,				-- Seal of Command
 		-- [GetSpellInfo(20166)] = true,				-- Seal of Wisdom
 		-- [GetSpellInfo(20165)] = true,				-- Seal of Light
@@ -1804,107 +1838,54 @@ if is_cata then--If client is cataclysm client, use these buff exceptions
 		-- [GetSpellInfo(31892)] = true,				-- Seal of Blood
 		-- [GetSpellInfo(31801)] = true,				-- Seal of Vengeance
 		
-		[GetSpellInfo(465)] = true,				-- Devotion Aura
-		[GetSpellInfo(7294)] = true,				-- Retribution Aura
-		[GetSpellInfo(19746)] = true,				-- Concentration Aura
-		[GetSpellInfo(19891)] = true,				-- Resistance Aura
-		[GetSpellInfo(32223)] = true,				-- Crusader Aura
-		[GetSpellInfo(25780)] = true,				-- Righteous Fury
-		[GetSpellInfo(20925)] = true,				-- Holy Shield
-		[GetSpellInfo(54428)] = true,				-- Divine Plea
+		[XPerl_SpellKey(465)] = true,				-- Devotion Aura
+		[XPerl_SpellKey(7294)] = true,				-- Retribution Aura
+		[XPerl_SpellKey(19746)] = true,				-- Concentration Aura
+		[XPerl_SpellKey(19891)] = true,				-- Resistance Aura
+		[XPerl_SpellKey(32223)] = true,				-- Crusader Aura
+		[XPerl_SpellKey(25780)] = true,				-- Righteous Fury
+		[XPerl_SpellKey(20925)] = true,				-- Holy Shield
+		[XPerl_SpellKey(54428)] = true,				-- Divine Plea
 	},
 }
-else--It's not cataclysm client, use old buff exceptions
-	BuffExceptions = {
-	PRIEST = {
-		[GetSpellInfo(26982)] = true,				-- Rejuvenation
-		[GetSpellInfo(26980)] = true,				-- Regrowth
-		[GetSpellInfo(33076)] = true,				-- Prayer of Mending
-	},
-	DRUID = {
-		[GetSpellInfo(25222)] = true,				-- Renew
-	},
-	WARLOCK = {
-		[GetSpellInfo(20707)] = true,				-- Soulstone Resurrection
-	},
-	HUNTER = {
-		[GetSpellInfo(34074)] = "HUNTER",			-- Aspect of the Viper
-		[GetSpellInfo(27044)] = "HUNTER",			-- Aspect of the Hawk
-		[GetSpellInfo(5118)] = "HUNTER",			-- Aspect of the Cheetah
-		[GetSpellInfo(13159)] = true,				-- Aspect of the Pack
-		[GetSpellInfo(61846)] = "HUNTER",			-- Aspect of the Dragonhawk
-		[GetSpellInfo(27045)] = true,				-- Aspect of the Wild
-		[GetSpellInfo(13161)] = "HUNTER",			-- Aspect of the Beast
-		[GetSpellInfo(13163)] = "HUNTER",			-- Aspect of the Monkey
-		[GetSpellInfo(19506)] = true,				-- Trueshot Aura
-		[GetSpellInfo(5384)] = "HUNTER",			-- Feign Death
-	},
-	ROGUE = {
-		[GetSpellInfo(1787)] = "ROGUE",				-- Stealth
-		[GetSpellInfo(26889)] = "ROGUE",			-- Vanish
-		[GetSpellInfo(11305)] = "ROGUE",			-- Sprint
-		[GetSpellInfo(13750)] = "ROGUE",			-- Adrenaline Rush
-		[GetSpellInfo(13877)] = "ROGUE",			-- Blade Flurry
-	},
-	PALADIN = {
-		[GetSpellInfo(21084)] = true,				-- Seal of Righteousness
-		[GetSpellInfo(20375)] = true,				-- Seal of Command
-		[GetSpellInfo(20166)] = true,				-- Seal of Wisdom
-		[GetSpellInfo(20165)] = true,				-- Seal of Light
-		[GetSpellInfo(53736)] = true,				-- Seal of Corruption
-		[GetSpellInfo(31892)] = true,				-- Seal of Blood
-		[GetSpellInfo(31801)] = true,				-- Seal of Vengeance
-		[GetSpellInfo(27149)] = true,				-- Devotion Aura
-		[GetSpellInfo(27150)] = true,				-- Retribution Aura
-		[GetSpellInfo(19746)] = true,				-- Concentration Aura
-		[GetSpellInfo(27151)] = true,				-- Shadow Resistance Aura
-		[GetSpellInfo(27152)] = true,				-- Frost Resistance Aura
-		[GetSpellInfo(27153)] = true,				-- Fire Resistance Aura
-		[GetSpellInfo(32223)] = true,				-- Crusader Aura
-		[GetSpellInfo(25780)] = true,				-- Righteous Fury
-		[GetSpellInfo(27179)] = true,				-- Holy Shield
-		[GetSpellInfo(54428)] = true,				-- Divine Plea
-	},
-}
-end
 
 local DebuffExceptions = {
 	ALL = {
-		[GetSpellInfo(11196)] = true,				-- Recently Bandaged
+		[XPerl_SpellKey(11196)] = true,				-- Recently Bandaged
 	},
 	PRIEST = {
-		[GetSpellInfo(6788)] = true,				-- Weakened Soul
+		[XPerl_SpellKey(6788)] = true,				-- Weakened Soul
 	},
 	PALADIN = {
-		[GetSpellInfo(25771)] = true				-- Forbearance
+		[XPerl_SpellKey(25771)] = true				-- Forbearance
 	}
 }
 
 local SeasonalDebuffs = {
-	[GetSpellInfo(26004)] = true,					-- Mistletoe
-	[GetSpellInfo(26680)] = true,					-- Adored
-	[GetSpellInfo(26898)] = true,					-- Heartbroken
-	[GetSpellInfo(64805)] = true,					-- Bested Darnassus
-	[GetSpellInfo(64808)] = true,					-- Bested the Exodar
-	[GetSpellInfo(64809)] = true,					-- Bested Gnomeregan
-	[GetSpellInfo(64810)] = true,					-- Bested Ironforge
-	[GetSpellInfo(64811)] = true,					-- Bested Orgrimmar
-	[GetSpellInfo(64812)] = true,					-- Bested Sen'jin
-	[GetSpellInfo(64813)] = true,					-- Bested Silvermoon City
-	[GetSpellInfo(64814)] = true,					-- Bested Stormwind
-	[GetSpellInfo(64815)] = true,					-- Bested Thunder Bluff
-	[GetSpellInfo(64816)] = true,					-- Bested the Undercity
-	[GetSpellInfo(36900)] = true,					-- Soul Split: Evil!
-	[GetSpellInfo(36901)] = true,					-- Soul Split: Good
-	[GetSpellInfo(36899)] = true,					-- Transporter Malfunction
-	[GetSpellInfo(24755)] = true,					-- Tricked or Treated
-	[GetSpellInfo(69127)] = true,					-- Chill of the Throne
+	[XPerl_SpellKey(26004)] = true,					-- Mistletoe
+	[XPerl_SpellKey(26680)] = true,					-- Adored
+	[XPerl_SpellKey(26898)] = true,					-- Heartbroken
+	[XPerl_SpellKey(64805)] = true,					-- Bested Darnassus
+	[XPerl_SpellKey(64808)] = true,					-- Bested the Exodar
+	[XPerl_SpellKey(64809)] = true,					-- Bested Gnomeregan
+	[XPerl_SpellKey(64810)] = true,					-- Bested Ironforge
+	[XPerl_SpellKey(64811)] = true,					-- Bested Orgrimmar
+	[XPerl_SpellKey(64812)] = true,					-- Bested Sen'jin
+	[XPerl_SpellKey(64813)] = true,					-- Bested Silvermoon City
+	[XPerl_SpellKey(64814)] = true,					-- Bested Stormwind
+	[XPerl_SpellKey(64815)] = true,					-- Bested Thunder Bluff
+	[XPerl_SpellKey(64816)] = true,					-- Bested the Undercity
+	[XPerl_SpellKey(36900)] = true,					-- Soul Split: Evil!
+	[XPerl_SpellKey(36901)] = true,					-- Soul Split: Good
+	[XPerl_SpellKey(36899)] = true,					-- Transporter Malfunction
+	[XPerl_SpellKey(24755)] = true,					-- Tricked or Treated
+	[XPerl_SpellKey(69127)] = true,					-- Chill of the Throne
 }
 
 local RaidFrameIgnores = {
-	[GetSpellInfo(26013)] = true,					-- Deserter
-	[GetSpellInfo(71041)] = true,					-- Dungeon Deserter
-	[GetSpellInfo(71328)] = true,					-- Dungeon Cooldown
+	[XPerl_SpellKey(26013)] = true,					-- Deserter
+	[XPerl_SpellKey(71041)] = true,					-- Dungeon Deserter
+	[XPerl_SpellKey(71328)] = true,					-- Dungeon Cooldown
 }
 
 -- BuffException
@@ -2126,16 +2107,13 @@ function XPerl_GuildStatusUpdate()
 	end
 end
 
---cataclysm hooksecurefunc removed, check it.
-if is_cata then
-	--hooksecurefunc("GuildStatus_Update", XPerl_GuildStatusUpdate)
-else
+if GuildStatus_Update then
 	hooksecurefunc("GuildStatus_Update", XPerl_GuildStatusUpdate)
 end
 
 -- XPerl_WhoList_Update
 function XPerl_WhoList_Update()
-	if (conf.colour.class and conf.colour.guildList) then
+	if (conf and conf.colour.class and conf.colour.guildList) then
 		local numWhos, totalCount = GetNumWhoResults()
 		local whoOffset = FauxScrollFrame_GetOffset(WhoListScrollFrame)
 
@@ -2144,7 +2122,7 @@ function XPerl_WhoList_Update()
 		local myGuild = GetGuildInfo("player")
 
 		for i=1, WHOS_TO_DISPLAY, 1 do
-			local name, guild, level, race, class, zone = GetWhoInfo(whoOffset + i)
+			local name, guild, level, race, class, zone, classFileName = GetWhoInfo(whoOffset + i)
 			local color
 			if (not name) then
 				break
@@ -2182,7 +2160,7 @@ function XPerl_WhoList_Update()
 				end
 
 				_G["WhoFrameButton"..i.."Class"]:SetTextColor(1, 1, 1)
-				class = colourList[class]
+				class = classFileName or colourList[class]
 				if (class) then
 					local color = XPerl_GetClassColour(class)
 					if (color) then
@@ -2335,135 +2313,19 @@ function XPerl_UnregisterClickCastFrame(self)
 	end
 end
 
--- unitmenuOnPostClick
-local function unitmenuOnPostClick(self)
-	if (UIDROPDOWNMENU_OPEN_MENU == self.dropdownMenu and DropDownList1:IsShown())   then
-		local parent = self
-		if (self:GetParent() and self:GetParent().nameFrame == self) then
-			parent = self:GetParent()
-		end
-
-		local point, relativePoint
-		if (parent:GetTop() * parent:GetEffectiveScale() > UIParent:GetHeight() * UIParent:GetEffectiveScale() / 2) then
-			point, relativePoint = "TOPLEFT", "BOTTOMLEFT"
-		else
-			point, relativePoint = "BOTTOMLEFT", "TOPLEFT"
-		end
-
-		DropDownList1:ClearAllPoints()
-		DropDownList1:SetPoint(point, parent, relativePoint, 0, 0)
-	end
-end
-
--- XPerl_SecureUnitButton_OnLoad
-function XPerl_SecureUnitButton_OnLoad(self, unit, menufunc, m1, m2)
+function XPerl_SecureUnitButton_OnLoad(self, unit)
+	self:RegisterForClicks("AnyUp")
 	self:SetAttribute("*type1", "target")
-	self:SetAttribute("type2", "menu")
-	if (unit) then
+	self:SetAttribute("*type2", "togglemenu")
+	if unit then
 		self:SetAttribute("unit", unit)
+		if unit == "player" then
+			RegisterAttributeDriver(self, "unit", "[vehicleui] vehicle; player")
+		elseif unit == "pet" then
+			RegisterAttributeDriver(self, "unit", "[vehicleui] player; pet")
+		end
 	end
-
-	self.menu = menufunc
-	self.dropdownMenu = m1
-	self:SetAttribute("_menu", m2)
-	self:SetScript("PostClick", unitmenuOnPostClick)
-
 	XPerl_RegisterClickCastFrame(self)
-end
-
-------------------------------------------------------------------------------
--- Generic menus
-
--- XPerl_GenericDropDown_OnLoad
-function XPerl_GenericDropDown_OnLoad(self)
-	UIDropDownMenu_Initialize(self, XPerl_GenericDropDown_Initialize, "MENU")
-	tinsert(UnitPopupFrames, "XPerl_DropDown")
-end
-
-local whichMenu
--- XPerl_GenericDropDown_Initialize
-function XPerl_GenericDropDown_Initialize()
-	local unitid = XPerl_DropDown.unit or "player"
-	local menu
-	local name
-	local id
-
-	if ( UnitIsUnit(unitid, "player") ) then
-		menu = "SELF"
-	elseif ( UnitIsUnit(unitid, "pet") ) then
-		menu = "PET"
-	elseif ( UnitIsPlayer(unitid) ) then
-		id = UnitInRaid(unitid)
-		if ( id ) then
-			menu = "RAID_PLAYER"		-- "RAID" ?
-		elseif ( UnitInParty(unitid) ) then
-			menu = "PARTY"
-		else
-			menu = "PLAYER"
-		end
-	else
-		menu = "RAID_TARGET_ICON"
-		name = RAID_TARGET_ICON
-	end
-	if (menu) then
-		whichMenu = menu
-		UnitPopup_ShowMenu(XPerl_DropDown, menu, unitid, name, id)
-	end
-end
-
-local function d(...)
-	ChatFrame1:AddMessage(format(...))
-end
-
-local function HideSetFocus()
-	if (XPerl_ShouldHideSetFocus) then
-		local count = 0
-		local shown = UnitPopupShown[UIDROPDOWNMENU_MENU_LEVEL]
-		for index, value in ipairs(UnitPopupMenus[UIDROPDOWNMENU_MENU_VALUE] or UnitPopupMenus[UIDROPDOWNMENU_INIT_MENU.which]) do
-			if (shown[index] == 1) then
-				count = count + 1
-				if (value == "SET_FOCUS") then
-					shown[index] = 0
-					break
-				end
-			end
-		end
-	end
-end
-hooksecurefunc("UnitPopup_HideButtons", HideSetFocus)
-
--- XPerl_ShowGenericMenu
--- self, unit, button are passed from secure template handler (SecureTemplates.lua, line 288 in SecureActionButton_OnClick)
-function XPerl_ShowGenericMenu(self, unit, button, actionType)
-	if (not unit) then
-		unit = SecureButton_GetUnit(self)
-	end
-	XPerl_DropDown.unit = unit
-
-	if (unit) then
-		HideDropDownMenu(1)
-		XPerl_DropDown.id = strmatch(unit or "", "(%d+)")
-		XPerl_DropDown.displayMode = "MENU"
-
-		XPerl_DropDown.initialize = XPerl_GenericDropDown_Initialize
-
-		if (not anchor) then
-			if (self.statsFrame) then
-				anchor = self.statsFrame:GetName()
-			elseif (self:GetParent().statsFrame) then
-				anchor = self:GetParent().statsFrame:GetName()
-			end
-		end
-
-		local parent = self
-		if (self:GetParent() and self:GetParent().nameFrame == self) then
-			parent = self:GetParent()
-		end
-
-		XPerl_ShouldHideSetFocus = true
-		ToggleDropDownMenu(1, nil, XPerl_DropDown, parent, 0, 0)
-		XPerl_ShouldHideSetFocus = nil
-	end
 end
 
 ------------------------------------------------------------------------------
@@ -2504,7 +2366,6 @@ function XPerl_GetBuffButton(self, buffnum, debuff, createIfAbsent, newID)
 		buffIconCount = buffIconCount + 1
 		button = CreateFrame("Button", "XPerlBuff"..buffIconCount, parent, format("XPerl_Cooldown_%sTemplate", buffType))
 		button:Hide()
-		--button.cooldown.noCooldownCount = true				-- OmniCC to NOT show cooldown
 		if (button.cooldown) then
 			button.cooldown:EnableMouse(false)
 		end
@@ -2584,7 +2445,13 @@ end
 local function BuffCooldownDisplay(self)
 	if (self.countdown) then
 		local t = GetTime()
-		if (t > self.endTime - 1) then
+		local timers = OmniCC and OmniCC.Timer
+		local timer = timers and timers.Get and timers:Get(self)
+		local text = timer and timer.text
+		local digits = text and text:IsVisible() and text:GetText()
+		if (t >= self.endTime or (digits and digits ~= "")) then
+			self.countdown:Hide()
+		elseif (t > self.endTime - 1) then
 			self.countdown:SetText(strsub(format("%.1f", max(0, self.endTime - t)), 2, 10))
 			self.countdown:Show()
 		elseif (t > self.endTime - conf.buffs.countdownStart) then
@@ -2603,6 +2470,7 @@ function XPerl_CooldownFrame_SetTimer(self, start, duration, enable, mine)
 		self.endTime = start + duration
 
 		if (conf.buffs.countdown and (mine or conf.buffs.countdownAny)) then
+			self.countdown:Hide()
 			self:SetScript("OnUpdate", BuffCooldownDisplay)
 		else
 			self:SetScript("OnUpdate", nil)
@@ -2615,55 +2483,57 @@ function XPerl_CooldownFrame_SetTimer(self, start, duration, enable, mine)
 	end
 end
 
--- AuraButtonOnShow
-local function AuraButtonOnShow(self)
-	if (not conf.buffs.blizzardCooldowns) then
-		if (self.cooldown) then
-			self.cooldown:Hide()
-		end
+local blizzardCooldowns = {}
+
+local function UpdateAuraCooldowns(frame)
+	if not (conf and conf.buffs and conf.buffs.blizzardCooldowns and frame.auraFrames) then
 		return
 	end
-
-	local cd = self.cooldown
-	if (not cd) then
-		cd = CreateFrame("Cooldown", nil, self, "CooldownFrameTemplate")
-		self.cooldown = cd
-		cd:SetAllPoints()
-	end
-	cd:SetReverse(true)
-	cd:SetDrawEdge(true)
-	
-	if (not cd.countdown) then
-		cd.countdown = self.cooldown:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-		cd.countdown:SetPoint("TOPLEFT")
-		cd.countdown:SetPoint("BOTTOMRIGHT", -1, 2)
-		cd.countdown:SetTextColor(1, 1, 0)
-	end
-
-	local name, rank, buff, count, _, duration, endTime, caster, isStealable = UnitAura("player", self.xindex, self.xfilter)
-
-	local start = endTime - duration
-	XPerl_CooldownFrame_SetTimer(self.cooldown, start, duration, 1, caster == "player")
-end
-
--- XPerl_AuraButton_Update
--- Hook for Blizzard aura button setup to add cooldowns if we have them enabled
-local function XPerl_AuraButton_Update(buttonName, index, filter)
-	if (conf.buffs.blizzardCooldowns and BuffFrame:IsShown()) then
-		local buffName = buttonName..index
-		local button = _G[buffName]
-		if (button) then
-			button.xindex = index
-			button.xfilter = filter
-			button:SetScript("OnShow", AuraButtonOnShow)
-			if (button:IsShown()) then
-				AuraButtonOnShow(button)
+	for _, button in ipairs(frame.auraFrames) do
+		local info = button.buttonInfo
+		local cd = blizzardCooldowns[button]
+		if button:IsShown() and not button.isExample and info and info.index
+			and info.duration and info.duration > 0 and info.expirationTime then
+			if not cd then
+				cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+				blizzardCooldowns[button] = cd
+				cd:SetAllPoints()
+				cd:SetReverse(true)
+				cd:SetDrawEdge(true)
+				cd.countdown = cd:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+				cd.countdown:SetPoint("TOPLEFT")
+				cd.countdown:SetPoint("BOTTOMRIGHT", -1, 2)
+				cd.countdown:SetTextColor(1, 1, 0)
 			end
+			local caster = select(8, UnitAura(button.unit, info.index, button:GetFilter()))
+			XPerl_CooldownFrame_SetTimer(cd, info.expirationTime - info.duration, info.duration, 1, caster == "player")
+		elseif cd then
+			cd:Hide()
 		end
 	end
 end
 
-hooksecurefunc("AuraButton_Update", XPerl_AuraButton_Update)
+function XPerl_UpdateBlizzardCooldowns()
+	if conf.buffs.blizzardCooldowns then
+		if BuffFrame then
+			UpdateAuraCooldowns(BuffFrame)
+		end
+		if DebuffFrame then
+			UpdateAuraCooldowns(DebuffFrame)
+		end
+	else
+		for _, cd in pairs(blizzardCooldowns) do
+			cd:Hide()
+		end
+	end
+end
+
+if BuffFrame and BuffFrame.UpdateAuraButtons then
+	hooksecurefunc(BuffFrame, "UpdateAuraButtons", UpdateAuraCooldowns)
+end
+if DebuffFrame and DebuffFrame.UpdateAuraButtons then
+	hooksecurefunc(DebuffFrame, "UpdateAuraButtons", UpdateAuraCooldowns)
+end
 
 -- XPerl_Unit_BuffSpacing
 local function XPerl_Unit_BuffSpacing(self)
@@ -2871,7 +2741,7 @@ end
 
 -- XPerl_Unit_BuffPositions
 function XPerl_Unit_BuffPositions(self, buffList1, buffList2, size1, size2)
-	local optMix = format("%d%d%d%d%d%d%d", self.perlBuffs or 0, self.perlDebuffs or 0, self.perlBuffsMine or 0, self.perlDebuffsMine or 0, UnitCanAttack("player", self.partyid) or 2, (UnitManaMax(self.partyid) > 0 and 1) or 0, (self.creatureTypeFrame and self.creatureTypeFrame:IsVisible() and 1) or 0)
+	local optMix = format("%d%d%d%d%d%d%d", self.perlBuffs or 0, self.perlDebuffs or 0, self.perlBuffsMine or 0, self.perlDebuffsMine or 0, UnitCanAttack("player", self.partyid) or 2, (UnitPowerMax(self.partyid) > 0 and 1) or 0, (self.creatureTypeFrame and self.creatureTypeFrame:IsVisible() and 1) or 0)
 	if (optMix ~= self.buffOptMix) then
 		WieghAnchor(self)
 
@@ -3317,7 +3187,7 @@ end
 -- nextMember(last)
 function XPerl_NextMember(_, last)
 	if (last) then
-		local raidCount = GetNumRaidMembers()
+		local raidCount = XPerl_RaidCount()
 		if (raidCount > 0) then
 			local i = tonumber(strmatch(last, "^raid(%d+)"))
 			if (i and i < raidCount) then
@@ -3326,7 +3196,7 @@ function XPerl_NextMember(_, last)
 				return "raid"..i, unitName, unitClass, group, zone, online, dead
 			end
 		else
-			local partyCount = GetNumPartyMembers()
+			local partyCount = GetNumSubgroupMembers()
 			if (partyCount > 0) then
 				local id
 				if (last == "player") then
@@ -3345,7 +3215,7 @@ function XPerl_NextMember(_, last)
 			end
 		end
 	else
-		if (GetNumRaidMembers() > 0) then
+		if (XPerl_RaidCount() > 0) then
 			local unitName, rank, group, level, _, unitClass, zone, online, dead = GetRaidRosterInfo(1)
 			return "raid1", unitName, unitClass, group, zone, online, dead
 		else
@@ -3777,7 +3647,7 @@ local function XPerlSetPortrait3D(self, argUnit, flat)
 	self:SetUnit(argUnit)
 
 	local guid = UnitGUID(argUnit)
-	local id = guid and tonumber(strsub(guid, -12, -7), 16)
+	local id = guid and C_GUID.GetObjectID(guid)
 	self.alternateCamera = alternateCamera[id] or UnitBuff(argUnit, dragonmawIllusion)
 	self:SetScript("OnUpdate", XPerlPortrait3DCamera)
 	XPerlPortrait3DCamera(self)
@@ -4145,385 +4015,90 @@ function XPerl_RegisterScalableFrame(self, anchorFrame, minScale, maxScale, resi
 	self.corner.scaling = nil
 end
 
--- HealComm/LibQuickHealth interface
 XPerl_UnitHealth = UnitHealth
-XPerl_ExpectedUnitHealth = XPerl_UnitHealth
-function XPerl_SetExpectedHealth()
+
+function XPerl_ExpectedUnitHealth(unit)
+	if (not unit) then
+		return 0
+	end
+	local health = XPerl_UnitHealth(unit)
+	local incoming = UnitGetIncomingHeals(unit) or 0
+	if (incoming > 0) then
+		incoming = max(0, incoming - (UnitGetTotalHealAbsorbs(unit) or 0))
+	end
+	return health + incoming
 end
 
--- Absorb / heal-absorb bars: XPerl_Absorb.lua (XPerl_SetAbsorbBar)
+function XPerl_SetExpectedHealth(self)
+	local bar = self.statsFrame and self.statsFrame.expectedHealth
+	if (not bar) then
+		return
+	end
+	local unit = self.partyid
+	if (not unit or not conf or conf.healPrediction ~= 1 or not UnitExists(unit)) then
+		bar:Hide()
+		return
+	end
+	local limit = UnitHealthMax(unit)
+	local expected = min(limit, XPerl_ExpectedUnitHealth(unit))
+	if (expected > XPerl_UnitHealth(unit)) then
+		bar:SetMinMaxValues(0, limit)
+		bar:SetValue(expected)
+		bar:Show()
+	else
+		bar:Hide()
+	end
+end
 
-function XPerl_Load_LQHLHC()
-	if (LibStub or LoadAddOn("LibStub")) then
-		local lqh = 1
-		LoadAddOn("LibQuickHealth-2.0")
-		local QuickHealth = LibStub("LibQuickHealth-2.0", true)
-		if (QuickHealth) then
-			lqh = 2
-		else
-			LoadAddOn("LibQuickHealth-1.0")
-			QuickHealth = LibStub("LibQuickHealth-1.0", true)
-		end
-
-		if (QuickHealth) then
-			QuickHealth.RegisterCallback("XPerlHealthCallback", "HealthUpdated",
-				function(event, GUID, newHealth)
-					if (XPerl_Raid_Frame and conf.raid.enable and GetNumRaidMembers() > 0) then
-						local f = XPerl_Raid_GetUnitFrameByGUID(GUID)
-						if (f) then
-							XPerl_Raid_UpdateHealth(f)
-						end
-					end
-
-					if (XPerl_party1 and GetNumPartyMembers() > 0) then
-						local f = XPerl_Party_GetUnitFrameByGUID(GUID)
-						if (f) then
-							XPerl_Party_UpdateHealth(f)
-						end
-					end
-
-					if (XPerl_Player and UnitGUID("player") == GUID) then
-						XPerl_Player_UpdateHealth(XPerl_Player)
-					end
-
-					if (XPerl_Player_Pet and UnitGUID("pet") == GUID) then
-						XPerl_Player_Pet_UpdateHealth(XPerl_Player_Pet)
-					end
-
-					if (XPerl_Target and UnitGUID("target") == GUID) then
-						XPerl_Target_SetHealth(XPerl_Target)
-					end
-
-					if (XPerl_Focus and UnitGUID("focus") == GUID) then
-						XPerl_Target_SetHealth(XPerl_Focus)
-					end
-				end
-			)
-
-			if (lqh == 2) then
-				XPerl_UnitHealth = QuickHealth.UnitHealth
-			else
-				function XPerl_UnitHealth(...)
-					if (not UnitIsFriend("player", "target")) then	-- UnitCanAttack("player", ...)) then
-						return UnitHealth(...)
-					else
-						return QuickHealth:UnitHealth(...)
-					end
-				end
-			end
-		end
-
-		-- HealComm interface (LibHealComm-4.0 embedded in XPerl/libs; LoadAddOn keeps OptionalDeps fallback)
-		local HealComm4 = LibStub and LibStub("LibHealComm-4.0", true)
-		if (not HealComm4) then
-			LoadAddOn("LibHealComm-4.0")
-			HealComm4 = LibStub and LibStub("LibHealComm-4.0", true)
-		end
-		local HealComm3
-		if (not HealComm4) then
-			LoadAddOn("LibHealComm-3.0")
-			HealComm3 = LibStub and LibStub("LibHealComm-3.0", true)
-		end
-
-		if ((HealComm3 and HealComm3.UnitIncomingHealGet) or (HealComm4 and HealComm4.GetHealAmount)) then
-			local myHeals = {}
-			local hcMiniFrame = CreateFrame("Frame", nil)
-			hcMiniFrame:RegisterEvent("RAID_ROSTER_UPDATE")
-			hcMiniFrame:RegisterEvent("PARTY_MEMBERS_CHANGED")
-			hcMiniFrame:SetScript("OnEvent", function()
-				local temp = new()
-
-				if (GetNumRaidMembers() > 0) then
-					for i = 1,GetNumRaidMembers() do
-						local id = "raid"..i
-						local guid = UnitGUID(id)
-						if (guid) then
-							temp[guid] = true
-							id = "raidpet"..i
-							guid = UnitGUID(id)
-							if (guid) then
-								temp[guid] = true
-							end
-						end
-					end
-				elseif (GetNumPartyMembers() > 0) then
-					for i = 0,GetNumPartyMembers() do
-						local id = i == 0 and "player" or "party"..i
-						local guid = UnitGUID(id)
-						if (guid) then
-							temp[guid] = true
-							id = i == 0 and "pet" or "raidpet"..i
-							guid = UnitGUID(id)
-							if (guid) then
-								temp[guid] = true
-							end
-						end
-					end
-				else
-					myHeals = {}
-				end
-
-				for guid in pairs(myHeals) do
-					if (not temp[guid]) then
-						myHeals[guid] = nil
-					end
-				end
-
-				del(temp)
-			end)
-
-			local guidFrame = CreateFrame("Frame")
-			guidFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-			local playerGUID, targetGUID, focusGUID, petGUID, targettargetGUID
-
-			guidFrame:SetScript("OnEvent", function(self, event, ...)
-				local f = self[event]
-				if (f) then f(self, ...) end
-			end)
-		
-			function guidFrame:PLAYER_ENTERING_WORLD()
-				self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-				self:RegisterEvent("PLAYER_LEAVING_WORLD")
-				self:RegisterEvent("PLAYER_TARGET_CHANGED")
-				self:RegisterEvent("PLAYER_FOCUS_CHANGED")
-				self:RegisterEvent("UNIT_PET")
-				playerGUID = UnitGUID("player")
-				self:GetGUIDs()
-				self.PLAYER_ENTERING_WORLD = nil
-			end
-
-			function guidFrame:PLAYER_LEAVING_WORLD()
-				targetGUID, focusGUID, targettargetGUID = nil, nil, nil
-			end
-
-			function guidFrame:GetGUIDs()
-				petGUID = UnitGUID("pet")
-				targetGUID = UnitGUID("target")
-				targettargetGUID = UnitGUID("targettarget")
-				focusGUID = UnitGUID("focus")
-			end
-
-			guidFrame.PLAYER_TARGET_CHANGED = guidFrame.GetGUIDs
-			guidFrame.PLAYER_FOCUS_CHANGED = guidFrame.GetGUIDs
-
-			function guidFrame:UNIT_PET(unit)
-				if (unit == "player") then
-					self:GetGUIDs()
-				end
-			end
-
-			-- XPerl_ExpectedUnitHealth
-			function XPerl_ExpectedUnitHealth(unit)
-				-- UnitHealth/UnitGUID reject nil (Usage error); empty party slots have partyid = nil
-				if (not unit) then
-					return 0
-				end
-				local health = XPerl_UnitHealth(unit)
-				if (HealComm3) then
-					local incoming = HealComm3:UnitIncomingHealGet(unit, GetTime() + 100) or 0
-					incoming = incoming + (myHeals[UnitGUID(unit)] or 0)
-					if (incoming > 0) then
-						local effective = incoming * HealComm3:UnitHealModifierGet(unit)
-						return health + effective
-					end
-				else
-					local incoming = HealComm4:GetHealAmount(UnitGUID(unit), HealComm4.ALL_HEALS, GetTime() + 5)
-					if (incoming and incoming > 0) then
-						local effective = incoming * HealComm4:GetHealModifier(UnitGUID(unit))
-						return health + effective
-					end
-				end
-
-				return health
-			end
-
-			-- XPerl_SetExpectedHealth
-			function XPerl_SetExpectedHealth(self)
-				local bar = self.statsFrame and self.statsFrame.expectedHealth
-				if (not bar) then
-					return
-				end
-				if (not conf or conf.healPrediction ~= 1) then
-					bar:Hide()
-					return
-				end
-				local unit = self.partyid
-				if (not unit) then
-					bar:Hide()
-					return
-				end
-				local expectedHealth = XPerl_ExpectedUnitHealth(unit)
-				if (expectedHealth == XPerl_UnitHealth(unit)) then
-					bar:Hide()
-				else
-					local healthMax = UnitHealthMax(unit)
-					bar:Show()
-					bar:SetMinMaxValues(0, healthMax)
-					bar:SetValue(expectedHealth)
-				end
-			end
-
-			function XPerl_HealPrediction_RefreshAll()
-				local function bump(frame)
-					if (frame and frame.partyid) then
-						XPerl_SetExpectedHealth(frame)
-					end
-				end
-				bump(XPerl_Player)
-				bump(XPerl_Player_Pet)
-				bump(XPerl_Target)
-				bump(XPerl_Focus)
-				bump(XPerl_TargetTarget)
-				for i = 1, 4 do
-					bump(_G["XPerl_party"..i])
-					bump(_G["XPerl_partypet"..i])
-				end
-				if (GetNumRaidMembers() > 0 and XPerl_Raid_GetUnitFrameByUnit) then
-					for i = 1, GetNumRaidMembers() do
-						bump(XPerl_Raid_GetUnitFrameByUnit("raid"..i))
-					end
-				end
-			end
-
-			if (HealComm3) then
-				local function UpdateIncomingHeals(healerFullName, healSize, ...)
-					for i = 1,select("#",...) do
-						local name = select(i, ...)
-						local guid = UnitGUID(name)
-						local f
-
-						if (guid) then
-							if (healSize and UnitIsUnit("player", healerFullName)) then
-								myHeals[guid] = healSize
-							end
-
-							if (XPerl_Raid_GetUnitFrameByGUID) then
-								f = XPerl_Raid_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Raid_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Party_GetUnitFrameByGUID) then
-								f = XPerl_Party_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Party_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Player_UpdateHealth and guid == playerGUID) then
-								XPerl_Player_UpdateHealth(XPerl_Player)
-							elseif (XPerl_Player_Pet_UpdateHealth and guid == petGUID) then
-								XPerl_Player_Pet_UpdateHealth(XPerl_Player)
-							elseif (XPerl_Party_Pet_GetUnitFrameByGUID) then
-								f = XPerl_Party_Pet_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Party_Pet_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Target_SetHealth and guid == targetGUID) then
-								XPerl_Target_SetHealth(XPerl_Target)
-							end
-							if (XPerl_Target_SetHealth and XPerl_Focus and guid == focusGUID) then
-								XPerl_Target_SetHealth(XPerl_Focus)
-							end
-							if (XPerl_Target_SetHealth and XPerl_TargetTarget and guid == targettargetGUID) then
-								XPerl_Target_SetHealth(XPerl_TargetTarget)
-							end
-						end
-					end
-				end
-
-				local function xperl_HealComm_DirectHealStart(event, healerFullName, healSize, endTime, ...)
-					--ChatFrame1:AddMessage(format("xperl_HealComm_DirectHealStart(%s, %s, %s, %s, %s)", tostring(event), tostring(healerFullName), tostring(healSize), tostring(endTime), tostring(...)))
-					UpdateIncomingHeals(healerFullName, healSize, ...)
-				end
-				local function xperl_HealComm_DirectHealStop(event, healerFullName, healSize, succeeded, ...)
-					--ChatFrame1:AddMessage(format("xperl_HealComm_DirectHealStop(%s, %s, %s, %s, %s)", tostring(event), tostring(healerFullName), tostring(healSize), tostring(endTime), tostring(...)))
-					UpdateIncomingHeals(healerFullName, 0, ...)
-				end
-				local function xperl_HealComm_DirectHealDelayed(event, healerFullName, healSize, endTime, ...)
-					--ChatFrame1:AddMessage(format("xperl_HealComm_DirectHealDelayed(%s, %s, %s, %s, %s)", tostring(event), tostring(healerFullName), tostring(healSize), tostring(endTime), tostring(...)))
-					UpdateIncomingHeals(healerFullName, healSize, ...)
-				end
-				local function xperl_HealComm_HealModifierUpdate(event, unit, targetFullName, healModifier)
-					--ChatFrame1:AddMessage(format("xperl_HealComm_HealModifierUpdate(%s, %s, %s, %s, %s)", tostring(event), tostring(healerFullName), tostring(healSize), tostring(endTime)))
-					UpdateIncomingHeals(healerFullName, nil, targetFullName)
-				end
-
-				HealComm3.RegisterCallback("XPerlHealCommCallback", "HealComm_DirectHealStart", xperl_HealComm_DirectHealStart)
-				HealComm3.RegisterCallback("XPerlHealCommCallback", "HealComm_DirectHealStop", xperl_HealComm_DirectHealStop)
-				HealComm3.RegisterCallback("XPerlHealCommCallback", "HealComm_DirectHealDelayed", xperl_HealComm_DirectHealDelayed)
-				HealComm3.RegisterCallback("XPerlHealCommCallback", "HealComm_HealModifierUpdate", xperl_HealComm_HealModifierUpdate)
-			elseif (HealComm4) then
-				local function UpdateIncomingHeals(...)
-					for i = 1,select("#",...) do
-						local guid = select(i, ...)
-						local f
-
-						if (guid) then
-							if (XPerl_Raid_GetUnitFrameByGUID) then
-								f = XPerl_Raid_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Raid_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Party_GetUnitFrameByGUID) then
-								f = XPerl_Party_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Party_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Player_UpdateHealth and guid == playerGUID) then
-								XPerl_Player_UpdateHealth(XPerl_Player)
-							elseif (XPerl_Player_Pet_UpdateHealth and guid == petGUID) then
-								XPerl_Player_Pet_UpdateHealth(XPerl_Player)
-							elseif (XPerl_Party_Pet_GetUnitFrameByGUID) then
-								f = XPerl_Party_Pet_GetUnitFrameByGUID(guid)
-								if (f) then
-									XPerl_Party_Pet_UpdateHealth(f)
-								end
-							end
-
-							if (XPerl_Target_SetHealth and guid == targetGUID) then
-								XPerl_Target_SetHealth(XPerl_Target)
-							end
-							if (XPerl_Target_SetHealth and XPerl_Focus and guid == focusGUID) then
-								XPerl_Target_SetHealth(XPerl_Focus)
-							end
-							if (XPerl_Target_SetHealth and XPerl_TargetTarget and guid == targettargetGUID) then
-								XPerl_Target_SetHealth(XPerl_TargetTarget)
-							end
-						end
-					end
-				end
-
-				local function xperl_HealComm4_HealStarted(event, casterGUID, spellID, bitType, endTime, ...)
-					UpdateIncomingHeals(...)
-				end
-				local function xperl_HealComm4_HealStopped(event, casterGUID, spellID, bitType, interrupted, ...)
-					UpdateIncomingHeals(...)
-				end
-				local function xperl_HealComm4_HealDelayed(event, casterGUID, spellID, bitType, endTime, ...)
-					UpdateIncomingHeals(...)
-				end
-				local function xperl_HealComm4_ModifierChanged(event, ...)
-					UpdateIncomingHeals(...)
-				end
-
-				HealComm4.RegisterCallback("XPerlHealCommCallback", "HealComm_HealStarted", xperl_HealComm4_HealStarted)
-				HealComm4.RegisterCallback("XPerlHealCommCallback", "HealComm_HealStopped", xperl_HealComm4_HealStopped)
-				HealComm4.RegisterCallback("XPerlHealCommCallback", "HealComm_HealDelayed", xperl_HealComm4_HealDelayed)
-				HealComm4.RegisterCallback("XPerlHealCommCallback", "HealComm_ModifierChanged", xperl_HealComm4_ModifierChanged)
-			end
+function XPerl_UpdateHealthOverlays(update, unit)
+	local function visit(frame)
+		if (frame and (not unit or (frame.partyid and UnitIsUnit(frame.partyid, unit)))) then
+			update(frame)
 		end
 	end
-	-- End of HealComm/LibQuickHealth
-	
-	XPerl_Load_LQHLHC = nil
+	visit(XPerl_Player)
+	visit(XPerl_Player_Pet)
+	visit(XPerl_Target)
+	visit(XPerl_Focus)
+	visit(XPerl_TargetTarget)
+	visit(XPerl_TargetTargetTarget)
+	visit(XPerl_FocusTarget)
+	visit(XPerl_PetTarget)
+	if (unit) then
+		local guid = UnitGUID(unit)
+		if (guid) then
+			visit(XPerl_Party_GetUnitFrameByGUID and XPerl_Party_GetUnitFrameByGUID(guid))
+			visit(XPerl_Party_Pet_GetUnitFrameByGUID and XPerl_Party_Pet_GetUnitFrameByGUID(guid))
+			visit(XPerl_Raid_GetUnitFrameByGUID and XPerl_Raid_GetUnitFrameByGUID(guid))
+			visit(XPerl_Raid_Pet_GetUnitFrameByGUID and XPerl_Raid_Pet_GetUnitFrameByGUID(guid))
+		end
+	else
+		for i = 1, 4 do
+			visit(_G["XPerl_party"..i])
+			visit(_G["XPerl_partypet"..i])
+		end
+		for i = 1, XPerl_RaidCount() do
+			visit(XPerl_Raid_GetUnitFrameByUnit and XPerl_Raid_GetUnitFrameByUnit("raid"..i))
+			local guid = UnitGUID("raidpet"..i)
+			visit(guid and XPerl_Raid_Pet_GetUnitFrameByGUID and XPerl_Raid_Pet_GetUnitFrameByGUID(guid))
+		end
+	end
+end
+
+function XPerl_HealPrediction_RefreshAll()
+	XPerl_UpdateHealthOverlays(XPerl_SetExpectedHealth)
+end
+
+function XPerl_InitHealPrediction()
+	local prediction = CreateFrame("Frame")
+	prediction:RegisterEvent("UNIT_HEAL_PREDICTION")
+	prediction:RegisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
+	prediction:SetScript("OnEvent", function(self, event, unit)
+		if (unit and conf and conf.healPrediction == 1) then
+			XPerl_UpdateHealthOverlays(XPerl_SetExpectedHealth, unit)
+		end
+	end)
+	XPerl_InitHealPrediction = nil
 end
 
 -- Threat Display
@@ -4660,8 +4235,7 @@ do
     local partyBootstrap = CreateFrame("Frame", "XPerl_PartyBootstrap")
     partyBootstrap:RegisterEvent("ADDON_LOADED")
     partyBootstrap:RegisterEvent("PLAYER_ENTERING_WORLD")
-    partyBootstrap:RegisterEvent("PARTY_MEMBERS_CHANGED")
-    partyBootstrap:RegisterEvent("RAID_ROSTER_UPDATE")
+    partyBootstrap:RegisterEvent("GROUP_ROSTER_UPDATE")
 
     -- Per-slot: each SecureParty child needs Set_Bits1 once per session.
     -- After party1..4 have all been laid out, roster stays on light refresh.
@@ -4742,7 +4316,7 @@ do
             return
         end
 
-        if event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then
+        if event == "GROUP_ROSTER_UPDATE" then
             self:Schedule("roster", 0.8)
             return
         end

@@ -207,18 +207,18 @@ end
 
 -- XPerl_CheckOnShow
 function XPerl_CheckOnShow(self)
-	self:RegisterEvent("RAID_ROSTER_UPDATE")
+	self:RegisterEvent("GROUP_ROSTER_UPDATE")
 end
 
 -- XPerl_CheckOnHide
 function XPerl_CheckOnHide(self)
-	self:UnregisterEvent("RAID_ROSTER_UPDATE")
+	self:UnregisterEvent("GROUP_ROSTER_UPDATE")
 end
 
 -- XPerl_CheckOnEvent
 function XPerl_CheckOnEvent(self, event, a1, a2, a3, a4)
-	if (event == "RAID_ROSTER_UPDATE") then
-		if (GetNumRaidMembers() == 0) then
+	if (event == "GROUP_ROSTER_UPDATE") then
+		if (XPerl_RaidCount() == 0) then
 			XPerl_ItemResults = {["type"] = "item"}
 			XPerl_ResistResults = {["type"] = "res", count = 0}
 			XPerl_DurResults = {["type"] = "dur", count = 0}
@@ -646,7 +646,7 @@ local reagentClasses = {
 local function GetOnlineMembers()
 	local count = 0
 	local reagentCount = 0
-	for i = 1,GetNumRaidMembers() do
+	for i = 1,XPerl_RaidCount() do
 		if (UnitIsConnected("raid"..i)) then
 			if (reagentClasses[select(2, UnitClass("raid"..i))]) then
 				reagentCount = reagentCount + 1
@@ -957,7 +957,7 @@ function XPerl_Check_MakePlayerList()
 			ShowResists(true)
 		end
 
-		for i = 1,GetNumRaidMembers() do
+		for i = 1,XPerl_RaidCount() do
 			local name = UnitName("raid"..i)
 			local class = select(2, UnitClass("raid"..i))
 			local count = 0
@@ -1550,19 +1550,19 @@ function XPerl_Check_ValidateButtons()
 		XPerl_CheckButtonDelete:Disable()
 	end
 
-	if (not XPerl_Check.queryStart and IsRaidOfficer()) then
+	if (not XPerl_Check.queryStart and XPerl_IsRaidOfficer()) then
 		XPerl_CheckButtonQuery:Enable()
 	else
 		XPerl_CheckButtonQuery:Disable()
 	end
 
-	if (((results and results.last) or XPerl_ActiveScan) and GetNumRaidMembers() > 0) then
+	if (((results and results.last) or XPerl_ActiveScan) and XPerl_RaidCount() > 0) then
 		XPerl_CheckButtonReport:Enable()
 	else
 		XPerl_CheckButtonReport:Disable()
 	end
 
-	if (results and results.last and not (fixedSelected and not regSelected) and GetNumRaidMembers() > 0) then
+	if (results and results.last and not (fixedSelected and not regSelected) and XPerl_RaidCount() > 0) then
 		XPerl_CheckButtonReportWith:Enable()
 		XPerl_CheckButtonReportWithout:Enable()
 	else
@@ -1903,7 +1903,7 @@ function XPerl_Check_StartActiveScan()
 		if (itemId) then
 			XPerl_ActiveScan = {}
 
-			ActiveScanItem = {id = itemId, slot = itemSlot, missing = GetNumRaidMembers()}
+			ActiveScanItem = {id = itemId, slot = itemSlot, missing = XPerl_RaidCount()}
 			ActiveScanTotals = {missing = 0, equipped = 0, notequipped = 0, offline = 0, wrongZone = 0}
 
 			XPerl_Check:SetScript("OnUpdate", XPerl_CheckOnUpdate)
@@ -1955,7 +1955,7 @@ function XPerl_Check_ActiveScan()
 	local any
 	local update
 	ActiveScanTotals = {missing = 0, equipped = 0, notequipped = 0, offline = 0, wrongZone = 0}
-	for i = 1,GetNumRaidMembers() do
+	for i = 1,XPerl_RaidCount() do
 		local name, rank, subgroup, level, _, class, zone, online, isDead = GetRaidRosterInfo(i)
 		local unit = "raid"..i
 		local new

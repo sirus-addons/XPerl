@@ -82,26 +82,21 @@ function XPerl_Player_Pet_OnLoad(self)
 
 	CombatFeedback_Initialize(self, self.hitIndicator.text, 30)
 
-	XPerl_SecureUnitButton_OnLoad(self, "pet", nil, PetFrameDropDown, PetFrame.menu)
-	XPerl_SecureUnitButton_OnLoad(self.nameFrame, "pet", nil, PetFrameDropDown, PetFrame.menu)
+	XPerl_SecureUnitButton_OnLoad(self, "pet")
+	XPerl_SecureUnitButton_OnLoad(self.nameFrame, "pet")
 
 	--RegisterUnitWatch(self)
-        --Added UNIT_POWER/UNIT_MAXPOWER shit on events list by PlayerLin
-	local events = {"UNIT_RAGE", "UNIT_MAXRAGE", "UNIT_MAXENERGY", "UNIT_MAXMANA", "UNIT_MAXRUNIC_POWER",
+	local events = {
 					"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_LEVEL", "UNIT_POWER",
 					"UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE",
-					"UNIT_MANA", "UNIT_ENERGY", "UNIT_RUNIC_POWER", "UNIT_FACTION", "UNIT_PORTRAIT_UPDATE",
-					"UNIT_FLAGS", "UNIT_DYNAMIC_FLAGS", "UNIT_AURA",
-					"UNIT_PET", "PET_ATTACK_START", "UNIT_COMBAT", "UNIT_SPELLMISS", "VARIABLES_LOADED",
+					"UNIT_FACTION", "UNIT_PORTRAIT_UPDATE",
+					"UNIT_FLAGS", "UNIT_AURA",
+					"UNIT_PET", "PET_ATTACK_START", "UNIT_COMBAT", "UNIT_PET_EXPERIENCE",
 					"PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
 					"UNIT_THREAT_LIST_UPDATE", "PLAYER_TARGET_CHANGED", "UNIT_TARGET"}
 	for i,event in pairs(events) do
 		self:RegisterEvent(event)
 	end
-
-	--XPerl_UnitEvents(self, XPerl_Player_Pet_Events, {"UNIT_FACTION", "UNIT_PORTRAIT_UPDATE", "UNIT_FLAGS", "UNIT_DYNAMIC_FLAGS",
-	--					"UNIT_AURA"})
-	--XPerl_RegisterBasics(self, XPerl_Player_Pet_Events)
 
 	self.time = 0
 
@@ -183,8 +178,8 @@ local function XPerl_Player_Pet_UpdateLevel(self)
 	local petxp, petxpmax = GetPetExperience()
 	self.statsFrame.xpBar:SetStatusBarColor(0.3, 0.3, 1, 1)
 	self.statsFrame.xpBar.bg:SetVertexColor(0.3, 0.3, 1, 0.25)
-	self.statsFrame.xpBar:SetMinMaxValues(0, petxpmax)
-	self.statsFrame.xpBar:SetValue(petxp)
+	self.statsFrame.xpBar:SetMinMaxValues(0, max(1, petxpmax or 0))
+	self.statsFrame.xpBar:SetValue(petxp or 0)
 end
 
 -- XPerl_Player_Pet_UpdateHealth
@@ -202,8 +197,8 @@ end
 
 -- XPerl_Player_Pet_UpdateMana()
 local function XPerl_Player_Pet_UpdateMana(self)
-	local petmana = UnitMana(self.partyid)
-	local petmanamax = UnitManaMax(self.partyid)
+	local petmana = UnitPower(self.partyid)
+	local petmanamax = UnitPowerMax(self.partyid)
 
 	self.statsFrame.manaBar:SetMinMaxValues(0, petmanamax)
 	self.statsFrame.manaBar:SetValue(petmana)
@@ -226,7 +221,7 @@ end
 function XPerl_Player_Pet_OnUpdate(self, elapsed)
 	CombatFeedback_OnUpdate(self, elapsed)
 	if (self.PlayerFlash) then
-		XPerl_Player_Pet_CombatFlash(self, arg1, false)
+		XPerl_Player_Pet_CombatFlash(self, elapsed, false)
 	end
 end
 
@@ -238,36 +233,6 @@ local function XPerl_Player_Pet_Buff_UpdateAll(self)
 		XPerl_Unit_UpdateBuffs(self)
 		XPerl_Unit_BuffPositions(self, self.buffFrame.buff, self.buffFrame.debuff, self.conf.buffs.size, self.conf.debuffs.size)
 		XPerl_CheckDebuffs(self, self.partyid)
-	end
-end
-
----------------
--- Happiness --
----------------
-local lastHappy
-function XPerl_Player_Pet_SetHappiness(self)
-	local happiness, damagePercentage = GetPetHappiness()
-	if (not happiness) then
-		happiness = 3
-	end
-
-	local icon = self.happyFrame.icon
-	icon.tex:SetTexCoord(0.5625 - (0.1875 * happiness), 0.75 - (0.1875 * happiness), 0, 0.359375)
-
-	if (pconf.happiness.enable and (not pconf.happiness.onlyWhenSad or happiness < 3)) then
-		self.happyFrame:Show()
-
-		icon.tooltip = _G["PET_HAPPINESS"..happiness]
-		icon.tooltipDamage = format(PET_DAMAGE_PERCENTAGE, damagePercentage)
-
-		if (pconf.happiness.flashWhenSad and happiness < 3) then
-			XPerl_FrameFlash(self.happyFrame)
-		else
-			XPerl_FrameFlashStop(self.happyFrame)
-		end
-	else
-		XPerl_FrameFlashStop(self.happyFrame)
-		self.happyFrame:Hide()
 	end
 end
 
@@ -300,9 +265,6 @@ function XPerl_Player_Pet_UpdateDisplay(self)
 	XPerl_SetManaBarType(self)
 	XPerl_Player_Pet_UpdateMana(self)
 	XPerl_Player_Pet_UpdateLevel(self)
-	if (XPerl_Player_Pet_SetHappiness) then
-		XPerl_Player_Pet_SetHappiness(self)
-	end
 	XPerl_Player_Pet_Buff_UpdateAll(self)
 	XPerl_Player_Pet_UpdateCombat(self)
 end
@@ -313,11 +275,15 @@ end
 function XPerl_Player_Pet_OnEvent(self, event, unit, ...)
 	local func = XPerl_Player_Pet_Events[event]
 	if (func) then
-		if (strfind(event, "^UNIT_")) then
-			if (unit == self.partyid and not strfind(event, "VEHICLE") and event ~= "UNIT_THREAT_LIST_UPDATE") then
+		if (event == "UNIT_PET") then
+			if (unit == "player") then
+				func(self)
+			end
+		elseif (event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" or event == "UNIT_THREAT_LIST_UPDATE") then
+			func(self, unit, ...)
+		elseif (strfind(event, "^UNIT_")) then
+			if (unit == self.partyid) then
 				func(self, ...)
-			else
-				func(self, unit, ...)
 			end
 		else
 			func(self, unit, ...)
@@ -325,20 +291,6 @@ function XPerl_Player_Pet_OnEvent(self, event, unit, ...)
 	else
 XPerl_ShowMessage("EXTRA EVENT")
 	end
-end
-
--- VARIABLES_LOADED
-function XPerl_Player_Pet_Events:VARIABLES_LOADED()
-	if (select(2, UnitClass("player")) == "HUNTER") then
-		-- added UNIT_POWER event check for 4.0 by PlayerLin, thanks Brounks.
-		XPerl_UnitEvents(self, XPerl_Player_Pet_Events, {"UNIT_FOCUS", "UNIT_MAXFOCUS", "UNIT_PET_EXPERIENCE", "UNIT_HAPPINESS", "UNIT_POWER"})
-	else
-		-- the UNIT_POWER shit must 'nil'ed when Player Pet isn't exist.
-		XPerl_Player_Pet_Events.UNIT_HAPPINESS = nil
-		XPerl_Player_Pet_SetHappiness = nil
-	end
-
-	XPerl_Player_Pet_Events.VARIABLES_LOADED = nil
 end
 
 -- UNIT_AURA
@@ -372,46 +324,12 @@ end
 
 XPerl_Player_Pet_Events.UNIT_MAXHEALTH = XPerl_Player_Pet_Events.UNIT_HEALTH
 
--- Ticket 727 Player Pet frame's happiness not update fix.
--- Ticket 735 Player Pet frame's power bar fix.
--- Thanks Brounks pointed out again... -.- By PlayerLin
-
--- UNIT_POWER/UNIT_MAXPOWER shit for 4.0 and later.
--- All power bars and Pet Happiness will firing UNIT_POWER/UNIT_MAXPOWER shit.
--- And SetHappiness shit too for Pet Happiness updating!
 function XPerl_Player_Pet_Events:UNIT_POWER()
 	XPerl_Player_Pet_UpdateMana(self)
-	if (XPerl_Player_Pet_SetHappiness) then
-		XPerl_Player_Pet_SetHappiness(self)
-	end
 	XPerl_Player_Pet_UpdateCombat(self)
 end
 
 XPerl_Player_Pet_Events.UNIT_MAXPOWER = XPerl_Player_Pet_Events.UNIT_POWER
-
--- UNIT_RAGE / others for 3.3.5 and older.
-
-function XPerl_Player_Pet_Events:UNIT_RAGE()
-	XPerl_Player_Pet_UpdateMana(self)
-end
-
-XPerl_Player_Pet_Events.UNIT_MAXRAGE		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_ENERGY		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_MAXENERGY		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_MANA		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_MAXMANA		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_FOCUS		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_MAXFOCUS		= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_MAXRUNIC_POWER	= XPerl_Player_Pet_Events.UNIT_RAGE
-XPerl_Player_Pet_Events.UNIT_RUNIC_POWER	= XPerl_Player_Pet_Events.UNIT_RAGE
-
--- UNIT_HAPPINESS (Same as for 3.3.5 and older)
--- Happiness events come while you have a pet up, each 2 secs
-function XPerl_Player_Pet_Events:UNIT_HAPPINESS()
-	--XPerl_Player_Pet_UpdateDisplay();	-- Update all, fixes bug with stables in 1.11
-	XPerl_Player_Pet_SetHappiness(self)
-	XPerl_Player_Pet_UpdateCombat(self)
-end
 
 -- UNIT_LEVEL
 function XPerl_Player_Pet_Events:UNIT_LEVEL()
@@ -431,37 +349,23 @@ function XPerl_Player_Pet_Events:PET_ATTACK_START()
 end
 
 -- UNIT_COMBAT
-function XPerl_Player_Pet_Events:UNIT_COMBAT(...)
-	if (arg1 == self.partyid) then
-		if (pconf.hitIndicator and pconf.portrait) then
-			CombatFeedback_OnCombatEvent(self, ...)
-		end
-
-		if (arg2 == "HEAL") then
-			XPerl_Player_Pet_CombatFlash(XPerl_Player_Pet, 0, true, true)
-		elseif (arg4 and arg4 > 0) then
-			XPerl_Player_Pet_CombatFlash(XPerl_Player_Pet, 0, true)
-		end
+function XPerl_Player_Pet_Events:UNIT_COMBAT(action, modifier, amount, school)
+	if (pconf.hitIndicator and pconf.portrait) then
+		CombatFeedback_OnCombatEvent(self, action, modifier, amount, school)
+	end
+	if (action == "HEAL") then
+		XPerl_Player_Pet_CombatFlash(self, 0, true, true)
+	elseif (amount and amount > 0) then
+		XPerl_Player_Pet_CombatFlash(self, 0, true)
 	end
 end
 
--- UNIT_SPELLMISS
-function XPerl_Player_Pet_Events:UNIT_SPELLMISS()
-	if (arg1 == self.partyid) then
-		if (pconf.hitIndicator and pconf.portrait) then
-			CombatFeedback_OnSpellMissEvent(self, arg2)
-		end
-	end
-end
-
--- UNIT_DYNAMIC_FLAGS
 function XPerl_Player_Pet_Events:UNIT_FACTION()
 	XPerl_Player_Pet_UpdateName(self)
 	XPerl_Player_Pet_UpdateCombat(self)
 end
 
 XPerl_Player_Pet_Events.UNIT_FLAGS = XPerl_Player_Pet_Events.UNIT_FACTION
-XPerl_Player_Pet_Events.UNIT_DYNAMIC_FLAGS = XPerl_Player_Pet_Events.UNIT_FACTION
 
 -- PLAYER_REGEN_ENABLED
 function XPerl_Player_Pet_Events:PLAYER_REGEN_ENABLED()
@@ -472,18 +376,16 @@ end
 
 -- PLAYER_ENTERING_WORLD
 function XPerl_Player_Pet_Events:PLAYER_ENTERING_WORLD()
-	if (UnitHasVehicleUI("player")) then
-		self.partyid = "player"
-		self:SetAttribute("unit", "player")
-	else
-		self.partyid = "pet"
-		self:SetAttribute("unit", "pet")
+	self.partyid = UnitHasVehicleUI("player") and "player" or "pet"
+	if (not InCombatLockdown()) then
+		self:SetAttribute("unit", self.partyid)
 	end
+	XPerl_Player_Pet_UpdateDisplay(self)
 end
 
 -- UNIT_ENTERED_VEHICLE
 function XPerl_Player_Pet_Events:UNIT_ENTERED_VEHICLE(unit, showVehicle)
-	if (unit == "player" and showVehicle) then
+	if (unit == "player" and UnitHasVehicleUI("player")) then
 		self.partyid = "player"
 		if (XPerl_ArcaneBar_SetUnit) then
 			XPerl_ArcaneBar_SetUnit(self.nameFrame, "player")
@@ -524,33 +426,19 @@ function XPerl_Player_Pet_Events:PLAYER_TARGET_CHANGED()
 end
 XPerl_Player_Pet_Events.UNIT_TARGET = XPerl_Player_Pet_Events.PLAYER_TARGET_CHANGED
 
--- PLAYER_REGEN_DISABLED
 local virtual
 function XPerl_Player_Pet_Events:PLAYER_REGEN_DISABLED()
-	if (virtual) then
-		virtual = nil
-		RegisterUnitWatch(XPerl_Player_Pet)
-		if (UnitExists("pet")) then
-			XPerl_Player_Pet:Show()
-			XPerl_Player_Pet_UpdateDisplay(XPerl_Player_Pet)
-		else
-			XPerl_Player_Pet:Hide()
-		end
-
-		if (XPerl_PetTarget) then
-			RegisterUnitWatch(XPerl_PetTarget)
-			if (UnitExists("pettarget")) then
-				XPerl_PetTarget:Show()
-				XPerl_TargetTarget_UpdateDisplay(XPerl_PetTarget)
-			else
-				XPerl_PetTarget:Hide()
-			end
-		end
+	if virtual then
+		XPerl_QueueOutOfCombat(XPerl_Player_Pet_Virtual, false)
 	end
 end
 
 -- XPerl_Player_Pet_SetWidth
 function XPerl_Player_Pet_SetWidth(self)
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_Player_Pet_SetWidth, self)
+		return
+	end
 	pconf.size.width = max(0, pconf.size.width or 0)
 	self.statsFrame:SetWidth(80 + pconf.size.width)
 	self.nameFrame:SetWidth(80 + pconf.size.width)
@@ -581,10 +469,17 @@ function XPerl_Player_Pet_Virtual(show)
 			if (virtual) then
 				virtual = nil
 				RegisterUnitWatch(XPerl_Player_Pet)
-				if (XPerl_PetTarget) then
+				if UnitExists(XPerl_Player_Pet.partyid) then
+					XPerl_Player_Pet_UpdateDisplay(XPerl_Player_Pet)
+				end
+				if XPerl_PetTarget then
 					XPerl_PetTarget.virtual = nil
-					if (XPerl_PetTarget.conf.enable) then
+					if XPerl_PetTarget.conf.enable then
 						RegisterUnitWatch(XPerl_PetTarget)
+						if UnitExists("pettarget") then
+							XPerl_TargetTarget_UpdateDisplay(XPerl_PetTarget)
+						end
+					else
 						XPerl_PetTarget:Hide()
 					end
 				end
@@ -596,6 +491,10 @@ end
 
 -- XPerl_Player_Pet_Set_Bits
 function XPerl_Player_Pet_Set_Bits(self)
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_Player_Pet_Set_Bits, self)
+		return
+	end
 	if (not virtual) then
 		RegisterUnitWatch(self)
 	end

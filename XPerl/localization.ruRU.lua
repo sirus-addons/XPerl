@@ -41,11 +41,14 @@ XPerl_LongDescription	= "Фреймы Игроков заменяются на �
 	XPERL_TYPE_RARE				= "Редкий"
 
 -- Zones
-	XPERL_LOC_ZONE_SERPENTSHRINE_CAVERN = "Змеиное святилище"
+	XPERL_LOC_ZONE_SERPENTSHRINE_CAVERN = "Кривой Клык: Змеиное святилище"
 	XPERL_LOC_ZONE_BLACK_TEMPLE = "Черный храм"
-	XPERL_LOC_ZONE_HYJAL_SUMMIT = "Вершина Хиджала"
+	XPERL_LOC_ZONE_HYJAL_SUMMIT = "Битва за гору Хиджал"
 	XPERL_LOC_ZONE_KARAZHAN = "Каражан"
-	XPERL_LOC_ZONE_SUNWELL_PLATEAU = "Плато Солнечного Колодца"
+	XPERL_LOC_ZONE_SUNWELL_PLATEAU = "Солнечный Колодец"
+	XPERL_LOC_ZONE_NAXXRAMAS = "Наксрамас"
+	XPERL_LOC_ZONE_OBSIDIAN_SANCTUM = "Обсидиановое святилище"
+	XPERL_LOC_ZONE_EYE_OF_ETERNITY = "Око вечности"
 	XPERL_LOC_ZONE_ULDUAR = "Ульдуар"
 	XPERL_LOC_ZONE_TRIAL_OF_THE_CRUSADER = "Испытание крестоносца"
 	XPERL_LOC_ZONE_ICECROWN_CITADEL = "Цитадель Ледяной Короны"

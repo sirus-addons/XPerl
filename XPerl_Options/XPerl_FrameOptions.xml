@@ -1252,7 +1252,7 @@
 	</Frame>
 
 	<Frame name="XPerl_OptClassSelTemplate" virtual="true">
-		<Size><AbsDimension x="160" y="24"/></Size>
+		<Size><AbsDimension x="160" y="21"/></Size>
 		<Frames>
 			<CheckButton name="$parent_Enable" inherits="XPerlCheckButtonTemplate">
 				<Anchors><Anchor point="TOPLEFT"/></Anchors>
@@ -1292,7 +1292,7 @@
 					<OnLoad>
 						self:SetID(self:GetParent():GetID())
 						self.tooltipText = XPERL_CONF_RAID_CLASS_DOWN
-						if (self:GetID() == 10) then
+						if (self:GetID() == XPerl_RaidClassCount) then
 							self:Hide()
 						end
 					</OnLoad>
@@ -1972,13 +1972,11 @@
 			<OnHide>
 				self:UnregisterEvent("PLAYER_REGEN_ENABLED")
 				self:UnregisterEvent("PLAYER_REGEN_DISABLED")
+				XPerl_OptionsAnchor:StopMovingOrSizing()
 			</OnHide>
 			<OnUpdate>
 				XPerl_Options_OnUpdate(self,elapsed)
 			</OnUpdate>
-			<OnHide>
-                XPerl_OptionsAnchor:StopMovingOrSizing()
-			</OnHide>
 			<OnMouseDown>
 				if (button == "LeftButton") then
 					XPerl_OptionsAnchor:StartMoving()
@@ -4156,20 +4154,15 @@
 													if (type) then
 														local ret
 														if (type == "spell") then
-                                                            local spellName, subSpellName
-                                                            if select(4, _G.GetBuildInfo()) >= 40000 then
-                                                                spellName, subSpellName = GetSpellBookItemName(detail, subdetail)
-                                                            else
-                                                                spellName, subSpellName = GetSpellName(detail, subdetail)
-                                                            end
-															if (spellName and SpellHasRange(spellName) and not IsAttackSpell(spellName) and not IsPassiveSpell(spellName)) then
+															local spellName = GetSpellBookItemName(detail, subdetail)
+															if spellName and SpellHasRange(spellName) and not IsPassiveSpell(detail, subdetail) then
 																XPerlDB.rangeFinder[XPerl_Options.optRange].spell = spellName
 																XPerlDB.rangeFinder[XPerl_Options.optRange].item = nil
 																ret = true
 															end
 														elseif (type == "item") then
 															local itemName = GetItemInfo(detail)
-															if (ItemHasRange(itemName)) then
+															if (itemName and ItemHasRange(itemName)) then
 																XPerlDB.rangeFinder[XPerl_Options.optRange].spell = nil
 																XPerlDB.rangeFinder[XPerl_Options.optRange].item = itemName
 																ret = true
@@ -4770,8 +4763,15 @@
 							<OnLoad>
 								XPerl_OptionsSetMyText(self, "XPERL_CONF_RESET_TUTORIAL")
 							</OnLoad>
+							<OnShow>
+								if XPerl_TutorialAvailable() then self:Enable() else self:Disable() end
+							</OnShow>
 							<OnClick>
 								XPerlDB.tutorialFlags = nil
+								if XPerlDB.showTutorials and type(XPerl_Tutorial) == "table" then
+									XPerl_Tutorial:Reset()
+									XPerl_Tutorial(7)
+								end
 							</OnClick>
 						</Scripts>
 					</Button>
@@ -4787,10 +4787,16 @@
 								XPerl_OptionsSetMyText(self, "XPERL_CONF_SHOW_TUTORIAL")
 							</OnLoad>
 							<OnShow>
-								self:SetChecked(XPerlDB.showTutorials)
+								local available = XPerl_TutorialAvailable()
+								if available then self:Enable() else self:Disable() end
+								self:SetChecked(available and XPerlDB.showTutorials)
 							</OnShow>
 							<OnClick>
-								XPerlDB.showTutorials = self:GetChecked() ~= nil
+								XPerlDB.showTutorials = not not self:GetChecked()
+								XPerl_OptionActions()
+								if XPerlDB.showTutorials then
+									XPerl_Tutorial(7)
+								end
 							</OnClick>
 						</Scripts>
 					</CheckButton>
@@ -4902,7 +4908,7 @@
 						</Anchors>
 						<Scripts>
 							<OnLoad>
-								if (select(2, UnitClass("player")) ~= "DEATHKNIGHT") then
+								if (not XPerl_Player or not XPerl_Player.runes) then
 									self:Hide()
 								end
 
@@ -4926,7 +4932,7 @@
 						</Anchors>
 						<Scripts>
 							<OnLoad>  
-								if (select(2, UnitClass("player")) ~= "DEATHKNIGHT") then
+								if (not XPerl_Player or not XPerl_Player.runes) then
 									self:Hide()
 								end
 
@@ -4946,7 +4952,7 @@
 						</Anchors>
 						<Scripts>
 							<OnLoad>
-								if (select(2, UnitClass("player")) ~= "DEATHKNIGHT") then
+								if (not XPerl_Player or not XPerl_Player.runes) then
 									self:ClearAllPoints()
 									self:SetPoint("TOPLEFT", XPerl_Options_Player_Options_ShowRunes, "TOPLEFT")
 								end
@@ -5888,70 +5894,9 @@
 						</Scripts>
 					</CheckButton>
 
-					<CheckButton name="$parent_Happiness" inherits="XPerlCheckButtonTemplate">
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="$parent_ArcaneBar" relativePoint="BOTTOMLEFT">
-								<Offset><AbsDimension x="0" y="6"/></Offset>
-							</Anchor>
-						</Anchors>
-						<Scripts>
-							<OnLoad>
-								XPerl_OptionsSetMyText(self, "XPERL_CONF_PLAYER_PET_HAPPINESS")
-								self.Validate = function()
-									XPerl_Options_EnableSibling(self,"OnlySad")
-									XPerl_Options_EnableSibling(self,"FlashSad")
-								end
-								self.flashFrame = XPerl_Player_PethappyFrame
-								self.configBase = "XPerlDB.pet.happiness"
-								self.configIndex = "enable"
-								self.configClick = XPerl_Player_Pet_Reset
-							</OnLoad>
-						</Scripts>
-					</CheckButton>
-
-					<CheckButton name="$parent_OnlySad" inherits="XPerlCheckButtonTemplate">
-						<Size>
-							<AbsDimension x="26" y="26"/>
-						</Size>
-						<Anchors>
-							<Anchor point="TOP" relativePoint="BOTTOMRIGHT" relativeTo="$parent_Happiness">
-								<Offset><AbsDimension x="0" y="6"/></Offset>
-							</Anchor>
-						</Anchors>
-						<Scripts>
-							<OnLoad>
-								XPerl_OptionsSetMyText(self, "XPERL_CONF_PLAYER_PET_ONLYSAD")
-								self.flashFrame = XPerl_Player_PethappyFrame
-								self.configBase = "XPerlDB.pet.happiness"
-								self.configIndex = "onlyWhenSad"
-								self.configClick = XPerl_Player_Pet_Reset
-							</OnLoad>
-						</Scripts>
-					</CheckButton>
-
-					<CheckButton name="$parent_FlashSad" inherits="XPerlCheckButtonTemplate">
-						<Size>
-							<AbsDimension x="26" y="26"/>
-						</Size>
-						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="$parent_OnlySad" relativePoint="BOTTOMLEFT">
-								<Offset><AbsDimension x="0" y="6"/></Offset>
-							</Anchor>
-						</Anchors>
-						<Scripts>
-							<OnLoad>
-								XPerl_OptionsSetMyText(self, "XPERL_CONF_PLAYER_PET_FLASHSAD")
-								self.flashFrame = XPerl_Player_PethappyFrame
-								self.configBase = "XPerlDB.pet.happiness"
-								self.configIndex = "flashWhenSad"
-								self.configClick = XPerl_Player_Pet_Reset
-							</OnLoad>
-						</Scripts>
-					</CheckButton>
-
 					<CheckButton name="$parent_Level" inherits="XPerlCheckButtonTemplate">
 						<Anchors>
-							<Anchor point="TOPRIGHT" relativeTo="$parent_FlashSad" relativePoint="BOTTOM">
+							<Anchor point="TOPLEFT" relativeTo="$parent_ArcaneBar" relativePoint="BOTTOMLEFT">
 								<Offset><AbsDimension x="0" y="6"/></Offset>
 							</Anchor>
 						</Anchors>
@@ -5995,6 +5940,7 @@
 								self.configBase = "XPerlDB.pet"
 								self.configIndex = "values"
 								self.configClick = XPerl_Player_Pet_Reset
+								XPerl_Options_RegisterProtected(self)
 							</OnLoad>
 						</Scripts>
 					</CheckButton>
@@ -6211,6 +6157,7 @@
 										self.configBase = "XPerlDB.pettarget.debuffs"
 										self.configIndex = "big"
 										self.configClick = XPerl_TargetTarget_Reset
+										XPerl_Options_RegisterProtected(self)
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
@@ -7082,7 +7029,7 @@
 						<Scripts>
 							<OnLoad>
 								XPerl_OptionsSetMyText(self, "XPERL_CONF_TARGET_CPBLIZZ")
-								self.flashFrame = ComboFrame
+								self.flashFrame = XPerl_Target and (XPerl_Target.comboPoints or XPerl_Target)
 								self.configBase = "XPerlDB.target.combo"
 								self.configIndex = "blizzard"
 								self.configClick = XPerl_Target_Reset
@@ -8767,9 +8714,10 @@
 									<OnLoad>
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_FOCUSTARGET_BIGDEBUFFS")
 										self.flashFrame = {XPerl_FocusTargetbuffFrame, XPerl_FocusTargetdebuffFrame}
-										self.configBase = "XPerlDB.pettarget.debuffs"
+										self.configBase = "XPerlDB.focustarget.debuffs"
 										self.configIndex = "big"
 										self.configClick = XPerl_TargetTarget_Reset
+										XPerl_Options_RegisterProtected(self)
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
@@ -10175,8 +10123,9 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_PARTY_PETLEVEL")
 										self.flashFrame = {XPerl_partypet1nameFramelevel, XPerl_partypet2nameFramelevel, XPerl_partypet3nameFramelevel, XPerl_partypet4nameFramelevel}
 										self.configBase = "XPerlDB.partypet"
-										self.configIndex = "name"
+										self.configIndex = "level"
 										self.configClick = XPerl_PartyPet_Reset
+										XPerl_Options_RegisterProtected(self)
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
@@ -10195,6 +10144,7 @@
 										self.configBase = "XPerlDB.partypet"
 										self.configIndex = "mana"
 										self.configClick = XPerl_PartyPet_Reset
+										XPerl_Options_RegisterProtected(self)
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
@@ -10217,6 +10167,7 @@
 											XPerl_Options_EnableSibling(self, "BuffSize")
 											XPerl_Options_EnableSibling(self, "DebuffSize")
 										end
+										XPerl_Options_RegisterProtected(self)
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
@@ -10319,10 +10270,10 @@
 									XPerl_Options_EnableSibling(self, "BuffHelperSortClass", "BuffTooltipHelper")
 									XPerl_Options_EnableSibling(self, "BuffTooltipHelperVis", "BuffTooltipHelper")
 									XPerl_Options_EnableSibling(self, "Healer")
-									for i = 1,10 do
+									for i = 1,8 do
 										XPerl_Options_EnableSibling(self, "Groups_Grp"..i)
 									end
-									for i = 1,10 do
+									for i = 1,XPerl_RaidClassCount do
 										XPerl_Options_EnableSibling(self, "Groups_ClassSel"..i.."_Enable")
 										XPerl_Options_EnableSibling(self, "Groups_ClassSel"..i.."_Up")
 										XPerl_Options_EnableSibling(self, "Groups_ClassSel"..i.."_Down")
@@ -10947,41 +10898,6 @@
 									</OnLoad>
 								</Scripts>
 							</CheckButton>
-							<CheckButton name="$parent_Grp9" inherits="XPerlCheckButtonTemplate">
-								<Anchors>
-									<Anchor point="TOPLEFT" relativeTo="$parent_Grp8" relativePoint="BOTTOMLEFT">
-										<Offset><AbsDimension x="0" y="6"/></Offset>
-									</Anchor>
-								</Anchors>
-								<Scripts>
-									<OnLoad>
-										_G[self:GetName().."Text"]:SetText("9")
-										self.tooltipText = XPERL_CONF_RAID_GROUP_DESC
-										self.configBase = "XPerlDB.raid.group"
-										self.configIndex = 9
-										self.configClick = function() XPerl_Raid_ChangeAttributes() XPerl_Raid_OptionActions() end
-										XPerl_Options_RegisterProtected(self)
-									</OnLoad>
-								</Scripts>
-							</CheckButton>
-							<CheckButton name="$parent_Grp10" inherits="XPerlCheckButtonTemplate">
-								<Anchors>
-									<Anchor point="TOPLEFT" relativeTo="$parent_Grp9" relativePoint="BOTTOMLEFT">
-										<Offset><AbsDimension x="0" y="6"/></Offset>
-									</Anchor>
-								</Anchors>
-								<Scripts>
-									<OnLoad>
-										_G[self:GetName().."Text"]:SetText("10")
-										self.tooltipText = XPERL_CONF_RAID_GROUP_DESC
-										self.configBase = "XPerlDB.raid.group"
-										self.configIndex = 10
-										self.configClick = function() XPerl_Raid_ChangeAttributes() XPerl_Raid_OptionActions() end
-										XPerl_Options_RegisterProtected(self)
-									</OnLoad>
-								</Scripts>
-							</CheckButton>
-
 							<Frame name="$parent_Title2">
 								<Size>
 									<AbsDimension x="60" y="10"/>
@@ -11037,14 +10953,17 @@
 							<Frame name="$parent_ClassSel10" inherits="XPerl_OptClassSelTemplate" id="10">
 								<Anchors><Anchor point="TOPLEFT" relativeTo="$parent_ClassSel9" relativePoint="BOTTOMLEFT"/></Anchors>
 							</Frame>
+							<Frame name="$parent_ClassSel11" inherits="XPerl_OptClassSelTemplate" id="11">
+								<Anchors><Anchor point="TOPLEFT" relativeTo="$parent_ClassSel10" relativePoint="BOTTOMLEFT"/></Anchors>
+							</Frame>
 
 							<Button name="$parent_All" inherits="XPerlButtonTemplate">
 								<Size>
 									<AbsDimension x="70" y="24"/>
 								</Size>
 								<Anchors>
-									<Anchor point="TOPLEFT" relativeTo="$parent_Grp9" relativePoint="BOTTOMLEFT">
-										<Offset><AbsDimension x="3" y="-22"/></Offset>
+									<Anchor point="TOPLEFT" relativeTo="$parent_Grp8" relativePoint="BOTTOMLEFT">
+										<Offset><AbsDimension x="3" y="-42"/></Offset>
 									</Anchor>
 								</Anchors>
 								<Scripts>
@@ -11233,6 +11152,7 @@
 									<OnValueChanged>
 										if (XPerlDB.custom) then
 											XPerlDB.custom.alpha = self:GetValue()
+											if XPerl_Custom then XPerl_Custom:UpdateStyle() end
 											_G[self:GetName().."Current"]:SetFormattedText("%d%%", XPerlDB.custom.alpha * 100)
 										end
 									</OnValueChanged>
@@ -11252,6 +11172,7 @@
 									<OnClick>
 										if (XPerlDB.custom) then
 											XPerlDB.custom.blend = "ADD"
+											if XPerl_Custom then XPerl_Custom:UpdateStyle() end
 										end
 										XPerl_Options_CheckRadio(self,{"Add", "Blend"})
 									</OnClick>
@@ -11271,6 +11192,7 @@
 									<OnClick>
 										if (XPerlDB.custom) then
 											XPerlDB.custom.blend = "BLEND"
+											if XPerl_Custom then XPerl_Custom:UpdateStyle() end
 										end
 										XPerl_Options_CheckRadio(self,{"Add", "Blend"})
 									</OnClick>
@@ -11568,14 +11490,10 @@
 										end
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_Player"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_Player"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_Player")
-										else
-											DisableAddOn("XPerl_Player")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_Player")
 										self:Validate()
 									</OnClick>
 								</Scripts>
@@ -11592,14 +11510,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_PLAYERBUFFS")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_PlayerBuffs"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_PlayerBuffs"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_PlayerBuffs")
-										else
-											DisableAddOn("XPerl_PlayerBuffs")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_PlayerBuffs")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11615,14 +11529,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_PET")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_PlayerPet"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_PlayerPet"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_PlayerPet")
-										else
-											DisableAddOn("XPerl_PlayerPet")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_PlayerPet")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11641,14 +11551,10 @@
 										end
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_Target"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_Target"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_Target")
-										else
-											DisableAddOn("XPerl_Target")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_Target")
 										self:Validate()
 									</OnClick>
 								</Scripts>
@@ -11665,14 +11571,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_TARGETTARGET")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_TargetTarget"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_TargetTarget"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_TargetTarget")
-										else
-											DisableAddOn("XPerl_TargetTarget")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_TargetTarget")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11691,14 +11593,10 @@
 										end
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_Party"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_Party"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_Party")
-										else
-											DisableAddOn("XPerl_Party")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_Party")
 										self:Validate()
 									</OnClick>
 								</Scripts>
@@ -11715,14 +11613,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_PARTYPET")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_PartyPet"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_PartyPet"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_PartyPet")
-										else
-											DisableAddOn("XPerl_PartyPet")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_PartyPet")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11738,14 +11632,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_ARCANE")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_ArcaneBar"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_ArcaneBar"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_ArcaneBar")
-										else
-											DisableAddOn("XPerl_ArcaneBar")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_ArcaneBar")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11764,14 +11654,10 @@
 										end
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_RaidFrames"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_RaidFrames"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_RaidFrames")
-										else
-											DisableAddOn("XPerl_RaidFrames")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_RaidFrames")
 										self:Validate()
 									</OnClick>
 								</Scripts>
@@ -11788,14 +11674,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_RAIDPETS")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_RaidPets"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_RaidPets"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_RaidPets")
-										else
-											DisableAddOn("XPerl_RaidPets")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_RaidPets")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11811,14 +11693,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_RAIDHELP")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_RaidHelper"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_RaidHelper"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_RaidHelper")
-										else
-											DisableAddOn("XPerl_RaidHelper")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_RaidHelper")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11834,14 +11712,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_RAIDMONITOR")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_RaidMonitor"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_RaidMonitor"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_RaidMonitor")
-										else
-											DisableAddOn("XPerl_RaidMonitor")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_RaidMonitor")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11857,14 +11731,10 @@
 										XPerl_OptionsSetMyText(self, "XPERL_CONF_ADDON_RAIDADMIN")
 									</OnLoad>
 									<OnShow>
-										self:SetChecked(IsAddOnLoaded("XPerl_RaidAdmin"))
+										self:SetChecked(XPerl_Options_ModuleEnabled("XPerl_RaidAdmin"))
 									</OnShow>
 									<OnClick>
-										if (self:GetChecked()) then
-											EnableAddOn("XPerl_RaidAdmin")
-										else
-											DisableAddOn("XPerl_RaidAdmin")
-										end
+										XPerl_Options_SetModuleEnabled(self, "XPerl_RaidAdmin")
 									</OnClick>
 								</Scripts>
 							</CheckButton>
@@ -11888,7 +11758,7 @@
 
 											local enable
 											for i,name in pairs(list) do
-												if (XPerl_Options_GetSiblingChecked(name,self) ~= IsAddOnLoaded("XPerl_"..name)) then
+												if (not not XPerl_Options_GetSiblingChecked(name,self)) ~= (not not IsAddOnLoaded("XPerl_"..name)) then
 													enable = true
 													break;
 												end
@@ -15251,13 +15121,33 @@
 							</OnClick>
 						</Scripts>
 					</CheckButton>
+					<CheckButton name="$parent_Monk" inherits="XPerlCheckButtonTemplate">
+						<Size><AbsDimension x="26" y="26"/></Size>
+						<Anchors>
+							<Anchor point="TOPLEFT" relativeTo="$parent_DeathKnight" relativePoint="BOTTOMLEFT">
+								<Offset><AbsDimension x="0" y="6"/></Offset>
+							</Anchor>
+						</Anchors>
+						<Scripts>
+							<OnLoad>
+								XPerl_OptionsSetMyText(self, "XPERL_CONF_MONITOR_MONK")
+							</OnLoad>
+							<OnShow>
+								self:SetChecked(XPerlRaidMonConfig.classes.MONK)
+							</OnShow>
+							<OnClick>
+								XPerlRaidMonConfig.classes.MONK = not XPerlRaidMonConfig.classes.MONK
+								XPerl_RaidMonitor_Frame:Init()
+							</OnClick>
+						</Scripts>
+					</CheckButton>
 
 					<Slider name="$parent_LowMana" inherits="XPerlSlider">
 						<Size>
 							<AbsDimension x="75" y="16"/>
 						</Size>
 						<Anchors>
-							<Anchor point="TOPLEFT" relativeTo="$parent_DeathKnight" relativePoint="BOTTOMLEFT">
+							<Anchor point="TOPLEFT" relativeTo="$parent_Monk" relativePoint="BOTTOMLEFT">
 								<Offset>
 									<AbsDimension x="0" y="-10"/>
 								</Offset>
@@ -15691,12 +15581,11 @@
 						local arg1 = delta
 						local f = _G[self:GetName().."ScrollBar"]
 						if (arg1 > 0) then
-							f:SetValue(f:GetValue() + 3)
-						else
 							f:SetValue(f:GetValue() - 3)
+						else
+							f:SetValue(f:GetValue() + 3)
 						end
-
-						GetParent():FillList()
+						self:GetParent():FillList()
 					</OnMouseWheel>
 				</Scripts>
 			</ScrollFrame>

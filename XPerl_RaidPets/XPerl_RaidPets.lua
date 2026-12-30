@@ -13,7 +13,7 @@ local new, del, copy = XPerl_GetReusableTable, XPerl_FreeTable, XPerl_CopyTable
 local function XPerl_RaidPets_OnEvent(self, event, unit, ...)
 	local func = XPerl_RaidPets_Events[event]
 	if (func) then
-		if (strfind(event, "^UNIT_") and event ~= "UNIT_ENTERED_VEHICLE") then
+		if (event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_NAME_UPDATE" or event == "UNIT_AURA") then
 			local f = RaidPetFrameArray[unit]
 			if (f) then
 				func(f, ...)
@@ -29,7 +29,8 @@ end
 -- XPerl_RaidPets_OnUpdate
 local function XPerl_RaidPets_OnUpdate(self, elapsed)
 	self.time = self.time + elapsed
-	if (self.time > 0.3) then
+	if (self.time >= 0.3) then
+		self.time = self.time % 0.3
 		for unit,frame in pairs(RaidPetFrameArray) do
 			if (unit) then
 				XPerl_UpdateSpellRange(frame, unit, true)
@@ -45,10 +46,11 @@ do
 	function XPerl_RaidPet_UpdateGUIDs()
 		del(guids)
 		guids = new()
-		for i = 1,GetNumRaidMembers() do
+		for i = 1,XPerl_RaidCount() do
 			local id = "raidpet"..i
-			if (UnitExists(id)) then
-				guids[UnitGUID(id)] = RaidPetFrameArray[id]
+			local petGUID = UnitExists(id) and UnitGUID(id)
+			if (petGUID) then
+				guids[petGUID] = RaidPetFrameArray[id]
 			end
 		end
 	end
@@ -182,6 +184,12 @@ local TitlesUpdateFrame = CreateFrame("Frame")
 TitlesUpdateFrame:SetScript("OnUpdate",
 	function(self)
 		XPerl_RaidPets_Titles()
+		XPerl_RaidPet_UpdateGUIDs()
+		for unit,frame in pairs(RaidPetFrameArray) do
+			if (frame:IsShown() and UnitExists(unit)) then
+				XPerl_RaidPets_UpdateDisplay(frame)
+			end
+		end
 		self:Hide()
 	end
 )
@@ -189,13 +197,12 @@ TitlesUpdateFrame:Hide()
 
 -- PLAYER_ENTERING_WORLD
 function XPerl_RaidPets_Events:PLAYER_ENTERING_WORLD()
-	XPerl_RaidPet_UpdateGUIDs()
 	TitlesUpdateFrame:Show()
 end
 
 -- UNIT_PET
 function XPerl_RaidPets_Events:UNIT_PET()
-	XPerl_RaidPet_UpdateGUIDs()
+	TitlesUpdateFrame:Show()
 end
 
 -- UNIT_ENTERED_VEHICLE
@@ -214,11 +221,9 @@ function XPerl_RaidPets_Events:UNIT_EXITED_VEHICLE(unit)
 	TitlesUpdateFrame:Show()
 end
 
--- RAID_ROSTER_UPDATE
-function XPerl_RaidPets_Events:RAID_ROSTER_UPDATE()
+function XPerl_RaidPets_Events:GROUP_ROSTER_UPDATE()
 	TitlesUpdateFrame:Show()
 end
-XPerl_RaidPets_Events.PARTY_MEMBERS_CHANGED = XPerl_RaidPets_Events.RAID_ROSTER_UPDATE
 
 -- UNIT_HEALTH
 function XPerl_RaidPets_Events:UNIT_HEALTH()
@@ -231,7 +236,7 @@ XPerl_RaidPets_Events.UNIT_MAXHEALTH = XPerl_RaidPets_Events.UNIT_HEALTH
 -- UNIT_NAME_UPDATE
 function XPerl_RaidPets_Events:UNIT_NAME_UPDATE()
 	XPerl_RaidPet_UpdateGUIDs()
-	XPerl_RaidPet_UpdateName(self)
+	XPerl_RaidPets_UpdateDisplay(self)
 end
 
 function XPerl_RaidPets_Events:UNIT_AURA()
@@ -256,18 +261,21 @@ end
 -- onAttrChanged
 local function onAttrChanged(self, name, value)
 	if (name == "unit") then
+		local changed = self.partyid ~= value
 		if (value) then
 			SetFrameArray(self, value)		-- "raidpet"..strmatch(value, "^raid(%d+)"))
 			self.ownerid = value:gsub("(%a+)pet(%d+)", "%1%2")
 
-			if (self.lastName ~= UnitName(self.partyid)) then
+			if (changed or self.lastName ~= UnitName(self.partyid)) then
 				XPerl_RaidPets_UpdateDisplay(self)
 			end
 		else
 			SetFrameArray(self)
+			self.ownerid = nil
 			self.lastID = nil
 			self.lastName = nil
 		end
+		if (changed) then TitlesUpdateFrame:Show() end
 	end
 end
 
@@ -287,15 +295,6 @@ function XPerl_RaidPet_Single_OnLoad(self)
 	self.FlashFrames = {self}
 
 	self:SetScript("OnShow", XPerl_RaidPets_UpdateDisplay)
-end
-
--- initialConfigFunction
-local function initialConfigFunction(self)
-	-- This is the only place we're allowed to set attributes whilst in combat
-	--self:SetAttribute("unitsuffix", "pet")
-	self:SetAttribute("*type1", "target")
-	self:SetAttribute("initial-height", 30)
-	XPerl_RaidPets_UpdateDisplay(self)
 end
 
 -- SetMainHeaderAttributes
@@ -340,7 +339,6 @@ local function SetMainHeaderAttributes(self)
 	self:SetAttribute("template", "XPerl_RaidPet_FrameTemplate")
 	self:SetAttribute("templateType", "Button")
 
-	self.initialConfigFunction = initialConfigFunction
 
 	if (rconf.enable and not InCombatLockdown() and not self:GetAttribute("child40")) then
 		self:SetAttribute("startingIndex", -39)
@@ -363,7 +361,7 @@ function XPerl_RaidPets_HideShow()
 		end
 	end
 
-	local on = (GetNumRaidMembers() > 0 and rconf.enable)
+	local on = (XPerl_RaidCount() > 0 and rconf.enable)
 
 	local events = {"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_AURA"}
 	for i,event in pairs(events) do
@@ -377,7 +375,7 @@ function XPerl_RaidPets_HideShow()
 	if (rconf.enable and not singleGroup) then
 		XPerl_Raid_GrpPets:Show()
 		XPerl_RaidPets_Frame:Show()
-		if (GetNumRaidMembers() > 0) then
+		if (XPerl_RaidCount() > 0) then
 			XPerl_Raid_TitlePets:Show()
 		end
 	else
@@ -432,7 +430,7 @@ end
 function XPerl_RaidPets_OptionActions()
 	SetMainHeaderAttributes(XPerl_Raid_GrpPets)
 
-	local events = {"PLAYER_ENTERING_WORLD", "VARIABLES_LOADED", "PARTY_MEMBERS_CHANGED", "RAID_ROSTER_UPDATE", "UNIT_PET", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE"}
+	local events = {"PLAYER_ENTERING_WORLD", "VARIABLES_LOADED", "GROUP_ROSTER_UPDATE", "UNIT_PET", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE"}
 	for i,event in pairs(events) do
 		if (rconf.enable) then
 			XPerl_RaidPets_Frame:RegisterEvent(event)

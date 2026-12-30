@@ -625,54 +625,8 @@ function XPerl_SetAbsorbBar(frame)
 end
 
 function XPerl_RefreshAbsorbFrames(unit)
-	if (not unit) then
-		return
-	end
-	if (not conf or not conf.absorb or not conf.absorb.enable) then
-		return
-	end
-
-	local function tryFrame(frame)
-		if (frame and frame.partyid and UnitIsUnit(frame.partyid, unit)) then
-			XPerl_SetAbsorbBar(frame)
-			return true
-		end
-	end
-
-	tryFrame(XPerl_Player)
-	if (XPerl_Player_Pet) then
-		tryFrame(XPerl_Player_Pet)
-	end
-	if (XPerl_Target) then
-		tryFrame(XPerl_Target)
-	end
-	if (XPerl_Focus) then
-		tryFrame(XPerl_Focus)
-	end
-	if (XPerl_TargetTarget) then
-		tryFrame(XPerl_TargetTarget)
-	end
-
-	local guid = UnitGUID(unit)
-	if (guid) then
-		if (XPerl_Raid_GetUnitFrameByGUID) then
-			local f = XPerl_Raid_GetUnitFrameByGUID(guid)
-			if (f) then
-				XPerl_SetAbsorbBar(f)
-			end
-		end
-		if (XPerl_Party_GetUnitFrameByGUID) then
-			local f = XPerl_Party_GetUnitFrameByGUID(guid)
-			if (f) then
-				XPerl_SetAbsorbBar(f)
-			end
-		end
-		if (XPerl_Party_Pet_GetUnitFrameByGUID) then
-			local f = XPerl_Party_Pet_GetUnitFrameByGUID(guid)
-			if (f) then
-				XPerl_SetAbsorbBar(f)
-			end
-		end
+	if (unit and conf and conf.absorb and conf.absorb.enable) then
+		XPerl_UpdateHealthOverlays(XPerl_SetAbsorbBar, unit)
 	end
 end
 
@@ -689,19 +643,11 @@ local function AbsorbWatchSetEnabled(on)
 	end
 	absorbEventsOn = on
 	if (on) then
-		pcall(function()
-			absorbWatch:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
-		end)
-		pcall(function()
-			absorbWatch:RegisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
-		end)
+		absorbWatch:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
+		absorbWatch:RegisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
 	else
-		pcall(function()
-			absorbWatch:UnregisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
-		end)
-		pcall(function()
-			absorbWatch:UnregisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
-		end)
+		absorbWatch:UnregisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
+		absorbWatch:UnregisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
 	end
 end
 
@@ -739,28 +685,7 @@ function XPerl_Absorb_RefreshAll()
 		XPerl_Raid_Set_Bits(XPerl_Raid_Frame)
 	end
 
-	local function bump(frame)
-		if (frame) then
-			XPerl_SetAbsorbBar(frame)
-		end
-	end
-
-	bump(XPerl_Player)
-	bump(XPerl_Player_Pet)
-	bump(XPerl_Target)
-	bump(XPerl_Focus)
-	bump(XPerl_TargetTarget)
-
-	for i = 1, 4 do
-		bump(_G["XPerl_party"..i])
-		bump(_G["XPerl_partypet"..i])
-	end
-
-	if (GetNumRaidMembers() > 0 and XPerl_Raid_GetUnitFrameByUnit) then
-		for i = 1, GetNumRaidMembers() do
-			bump(XPerl_Raid_GetUnitFrameByUnit("raid"..i))
-		end
-	end
+	XPerl_UpdateHealthOverlays(XPerl_SetAbsorbBar)
 end
 
 do

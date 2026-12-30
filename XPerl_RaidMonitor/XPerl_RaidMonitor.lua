@@ -125,7 +125,8 @@ end
 local function UpdateTarget(self)
 	local id = SecureButton_GetUnit(self)
 	if (id) then
-		local subid = strmatch(id, "^(raid%d+)")
+		local subid = self:GetParent():GetAttribute("unit")
+		if (not subid) then return end
 		if (UnitIsUnit("player", subid)) then
 			id = "target"
 		end
@@ -185,7 +186,7 @@ local function UpdateUnit(self)
 		self.bar.name:SetText(UnitName(id))
 
 		self.powerType = UnitPowerType(id)
-		self.mana, self.manaMax = UnitMana(id), UnitManaMax(id)
+		self.mana, self.manaMax = UnitPower(id), UnitPowerMax(id)
 		self.bar:SetMinMaxValues(0, self.manaMax)
 		self.bar:SetValue(self.mana)
 
@@ -199,7 +200,7 @@ local function UpdateUnit(self)
 			self.bar:SetStatusBarColor(0.5, 0.5, 0.5)
 			self.bar.bg:SetVertexColor(0.5, 0.5, 0.5, 0.5)
 		else
-			ScaleBarColour(self.bar, self.mana / self.manaMax, "rbg")
+			ScaleBarColour(self.bar, self.mana / max(self.manaMax, 1), "rbg")
 		end
 
 		local class = select(2, UnitClass(id))
@@ -229,15 +230,16 @@ local function SetTableUnit(value, self)
 		end
 	end
 
-	TableUnits[value] = self
+	if value then
+		TableUnits[value] = self
+	end
 end
 
 -- onAttrChanged
 local function onAttrChanged(self, name, value)
 	if (name == "unit") then
-		if (value) then
-			self:SetAttribute("unit2", value)
-			SetTableUnit(value, self)
+		SetTableUnit(value, self)
+		if value then
 			UpdateUnit(self)
 			self.doneMana = false
 		end
@@ -255,27 +257,14 @@ function XPerl_CastMon_ChildUnits(self)
 
 	self:SetScript("OnAttributeChanged", onAttrChanged)
 
-	local class = select(2, UnitClass("player"))
-	if (class == "DRUID") then
-		self:SetAttribute("type2", "spell")
-		self:SetAttribute("spell2", XPERL_MONITOR_INNERVATE)
-	elseif (class == "SHAMAN") then
-		self:SetAttribute("type2", "spell")
-		self:SetAttribute("spell2", XPERL_MONITOR_MANATIDE)
-	end
-
-	self.target:SetWidth(config.TargetWidth)
-	self.target:SetHeight(config.UnitHeight)
-
 	tinsert(MonUnits, self)
 end
 
 -- cast:OnEvent
-function XPerl_RaidMonitor_OnEvent(self, event, a, b, c, d, e)
---if (a == "raid2") then ChatFrame2:AddMessage(event) end
-	local e = self[event]
-	if (e) then
-		e(self, a, b, c, d, e)
+function XPerl_RaidMonitor_OnEvent(self, event, ...)
+	local handler = self[event]
+	if (handler) then
+		handler(self, ...)
 	end
 end
 
@@ -327,14 +316,9 @@ function cast:VARIABLES_LOADED()
 	cast.VARIABLES_LOADED = nil
 end
 
--- cast:RAID_ROSTER_UPDATE
-function cast:RAID_ROSTER_UPDATE()
+function cast:GROUP_ROSTER_UPDATE()
 	self:SetFrameSizes()
-	UpdateAllUnits()
-end
-
--- cast:PARTY_MEMBERS_CHANGED
-function cast:PARTY_MEMBERS_CHANGED()
+	self.doneMana, self.doneHealth = false, false
 	UpdateAllUnits()
 end
 
@@ -343,7 +327,7 @@ function cast:ManaTotals()
 	self.doneMana = true
 
 	local manaTotal, count, manaHigh, manaLow, allTotal = 0, 0, 0, 0, 0
-	for i = 1,GetNumRaidMembers() do
+	for i = 1,GetNumGroupMembers() do
 		local v = self.area:GetAttribute("child"..i)
 		if (not v) then	break end
 		if (v.powerType == 0 and v:IsShown()) then
@@ -402,44 +386,39 @@ function cast:HealthTotals()
 
 	local totalHealth = 0
 	local total = 0
-	for i = 1,GetNumRaidMembers() do
-		local id = "raid"..i
-		if (UnitIsConnected(id)) then
-			local hp, hpMax = UnitHealth(id), UnitHealthMax(id)
-			totalHealth = totalHealth + (100 * hp / hpMax)
-			total = total + 1
+	for id, name, class, group, zone, online in XPerl_NextMember do
+		if (online) then
+			local hpMax = UnitHealthMax(id)
+			if (hpMax > 0) then
+				totalHealth = totalHealth + (100 * UnitHealth(id) / hpMax)
+				total = total + 1
+			end
 		end
 	end
-	totalHealth = totalHealth / total
+	totalHealth = totalHealth / max(total, 1)
 
 	self.totals.RaidHealth:SetValue(totalHealth)
 	self.totals.RaidHealth.name:SetFormattedText("%d%%", totalHealth)
 	ScaleBarColour(self.totals.RaidHealth, totalHealth / 100)
 end
 
--- cast:UNIT_MANA
-function cast:UNIT_MANA(unit)
+function cast:UNIT_POWER(unit)
 	local u = TableUnits[unit]
 	if (u) then
 		local id = SecureButton_GetUnit(u)
 		if (id) then
 			u.powerType = UnitPowerType(id)
-			u.mana, u.manaMax = UnitMana(id), UnitManaMax(id)
+			u.mana, u.manaMax = UnitPower(id), UnitPowerMax(id)
 			u.bar:SetMinMaxValues(0, u.manaMax)
 			u.bar:SetValue(u.mana)
-			ScaleBarColour(u.bar, u.mana / u.manaMax, "rbg")
+			ScaleBarColour(u.bar, u.mana / max(u.manaMax, 1), "rbg")
 			self.doneMana = false
 		end
 	end
 end
 
-cast.UNIT_MAXMANA = cast.UNIT_MANA
-cast.UNIT_RAGE = cast.UNIT_MANA
-cast.UNIT_MAXRAGE = cast.UNIT_MANA
-cast.UNIT_ENERGY = cast.UNIT_MANA
-cast.UNIT_MAXENERGY = cast.UNIT_MANA
-cast.UNIT_RUNIC_POWER = cast.UNIT_MANA
-cast.UNIT_MAXRUNIC_POWER = cast.UNIT_MANA
+cast.UNIT_MAXPOWER = cast.UNIT_POWER
+cast.UNIT_DISPLAYPOWER = cast.UNIT_POWER
 
 -- cast:PLAYER_REGEN_DISABLED
 function cast:PLAYER_REGEN_DISABLED()
@@ -664,6 +643,9 @@ function cast:Vars()
 	if (type(config.classes) ~= "table") then
 		config.classes = {PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true}
 	end
+	if (config.classes.MONK == nil) then
+		config.classes.MONK = true
+	end
 
 	DefaultVar("UnitWidth", 120)
 	DefaultVar("UnitHeight", 12)
@@ -678,28 +660,6 @@ function cast:Vars()
 	DefaultVar("BackgroundAlpha", 0.8)
 end
 
--- SetTargetConfig
-local function SetTargetConfig(self)
-	self.target:SetAttribute("useparent-unit", true)
-	self.target:SetAttribute("unitsuffix", "target")
-	self.target:SetAttribute("type", "target")
-	self.target:SetWidth(config.TargetWidth)
-	self.target:SetHeight(config.UnitHeight)
-end
-
-function cast.FlushPendingTargetConfigs()
-	local pending = cast._pendingTargetConfig
-	if (not pending) then
-		return
-	end
-	for frame in pairs(pending) do
-		pending[frame] = nil
-		if (frame and frame.target) then
-			SetTargetConfig(frame)
-		end
-	end
-end
-
 -- cast:Init
 function cast:Init()
 	if (InCombatLockdown()) then
@@ -707,9 +667,8 @@ function cast:Init()
 		return
 	end
 
-	self.area:UnregisterEvent("UNIT_NAME_UPDATE")	-- Fix for WoW 2.1 UNIT_NAME_UPDATE issue
-
 	self.area = _G[self:GetName().."Area"]
+	self.area:Hide()
 
 	if (config.GrowUp) then
 		self.area:SetAttribute("point", "BOTTOM")
@@ -717,28 +676,40 @@ function cast:Init()
 		self.area:SetAttribute("point", nil)
 	end
 
+	self.area:SetAttribute("showParty", true)
+	self.area:SetAttribute("showPlayer", true)
+	self.area:SetAttribute("showRaid", true)
 	self.area:SetAttribute("template", "XPerl_RaidMonitor_UnitTemplate")
 	self.area:SetAttribute("templateType", "Button")
-	self.area:SetAttribute("sortOrder", "NAME")
+	self.area:SetAttribute("sortMethod", "NAME")
 	self.area:SetAttribute("groupBy", "CLASS")		-- For API version 20003
-	self.area:SetAttribute("groupingOrder", "PRIEST,DRUID,SHAMAN,PALADIN,MAGE,WARLOCK,HUNTER,ROGUE,WARRIOR,DEATHKNIGHT")
+	self.area:SetAttribute("groupingOrder", "PRIEST,DRUID,SHAMAN,PALADIN,MAGE,WARLOCK,HUNTER,ROGUE,WARRIOR,DEATHKNIGHT,MONK")
 
-	self.area.initialConfigFunction = function(self)
-		-- This is the only place we're allowed to set attributes whilst in combat
+	local class = select(2, UnitClass("player"))
+	local spell = class == "DRUID" and XPERL_MONITOR_INNERVATE or class == "SHAMAN" and XPERL_MONITOR_MANATIDE
+	self.area:SetAttribute("monitorSpell", spell or nil)
+	self.area:SetAttribute("unitHeight", config.UnitHeight)
+	self.area:SetAttribute("unitWidth", config.UnitWidth)
+	self.area:SetAttribute("targetWidth", config.TargetWidth)
+	self.area:SetAttribute("initialConfigFunction", [[
+		local header = self:GetParent()
+		local height = header:GetAttribute("unitHeight")
+		local spell = header:GetAttribute("monitorSpell")
+		self:SetWidth(header:GetAttribute("unitWidth"))
+		self:SetHeight(height)
 		self:SetAttribute("*type1", "target")
-		self:SetAttribute("initial-height", config.UnitHeight)
-		self:SetAttribute("initial-width", config.UnitWidth)
-
-		if (InCombatLockdown()) then
-			if (not cast._pendingTargetConfig) then
-				cast._pendingTargetConfig = {}
-			end
-			cast._pendingTargetConfig[self] = true
-			XPerl_QueueOutOfCombat(cast.FlushPendingTargetConfigs)
-		else
-			SetTargetConfig(self)
+		if spell then
+			self:SetAttribute("type2", "spell")
+			self:SetAttribute("spell2", spell)
 		end
-	end
+		local children = newtable(self:GetChildren())
+		for _, child in ipairs(children) do
+			if child:GetAttribute("unitsuffix") == "target" then
+				child:SetWidth(header:GetAttribute("targetWidth"))
+				child:SetHeight(height)
+			end
+		end
+	]])
 
 	local classes = {}
 	for k,v in pairs(config.classes) do
@@ -779,6 +750,9 @@ function cast:SetUnitSizes()
 	local unitHeight = config.UnitHeight
 	local targetWidth = config.TargetWidth
 
+	self.area:SetAttribute("unitHeight", unitHeight)
+	self.area:SetAttribute("unitWidth", unitWidth)
+	self.area:SetAttribute("targetWidth", targetWidth)
 	self.area:SetWidth(unitWidth)
 
 	for k,v in pairs(MonUnits) do
@@ -792,12 +766,12 @@ end
 -- cast:EnableDisable()
 function cast:EnableDisable()
 
-	local events = {"UNIT_MANA", "UNIT_MAXMANA", "UNIT_RAGE", "UNIT_MAXRAGE", "UNIT_ENERGY", "UNIT_MAXENERGY",
+	local events = {"UNIT_POWER", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
 			"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_TARGET", "PLAYER_TARGET_CHANGED",
 			"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
 			"UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_SUCCEEDED",
-			"UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP", "PLAYER_ENTERING_WORLD", "RAID_ROSTER_UPDATE",
-			"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PARTY_MEMBERS_CHANGED"}
+			"UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",
+			"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"}
 
 	for k,v in pairs(events) do
 		if (self:IsShown()) then
@@ -823,8 +797,8 @@ function cast:SetFrameSizes()
 	end
 
 	local count = 0
-	for i = 1,GetNumRaidMembers() do
-		if (config.classes[select(2, UnitClass("raid"..i))]) then
+	for unit, name, class in XPerl_NextMember do
+		if (config.classes[class] and IsInGroup()) then
 			count = count + 1
 		end
 	end

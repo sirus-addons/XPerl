@@ -24,10 +24,9 @@ local UnitIsConnected = UnitIsConnected
 local UnitIsGhost = UnitIsGhost
 local UnitIsDead = UnitIsDead
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
-local UnitMana = UnitMana
-local UnitManaMax = UnitManaMax
+local UnitPower = UnitPower
+local UnitPowerMax = UnitPowerMax
 local UnitPowerType = UnitPowerType
-local GetNumRaidMembers = GetNumRaidMembers
 
 local XPerl_Player_Pet_HighlightCallback
 
@@ -37,8 +36,8 @@ local XPerl_Player_Pet_HighlightCallback
 function XPerl_Party_Pet_OnLoadEvents(self)
 	self.time = 0
 
-	--self:RegisterEvent("PARTY_MEMBERS_CHANGED")
-	local events = {"UNIT_COMBAT", "UNIT_FACTION", "UNIT_AURA", "UNIT_DYNAMIC_FLAGS", "UNIT_FLAGS",
+	self:RegisterEvent("GROUP_ROSTER_UPDATE")
+	local events = {"UNIT_COMBAT", "UNIT_FACTION", "UNIT_AURA", "UNIT_FLAGS",
 			"UNIT_HEALTH", "UNIT_MAXHEALTH", "PLAYER_ENTERING_WORLD"}
 
 	for k,v in pairs(events) do
@@ -63,7 +62,7 @@ do
 	function XPerl_Party_Pet_UpdateGUIDs()
 		del(guids)
 		guids = new()
-		for i = 1,GetNumPartyMembers() do
+		for i = 1,GetNumSubgroupMembers() do
 			local id = "partypet"..i
 			if (UnitExists(id)) then
 				guids[UnitGUID(id)] = PartyPetFrames[id]
@@ -224,8 +223,7 @@ function XPerl_Party_Pet_UpdateHealth(self)
 	end
 
 	local Partypethealth, Partypethealthmax = XPerl_UnitHealth(self.partyid), UnitHealthMax(self.partyid)
-	local healthPct = Partypethealth / Partypethealthmax
-	local phealthPct = format("%3.0f", healthPct * 100)
+	local healthPct = Partypethealth / max(1, Partypethealthmax)
 
 	self.statsFrame.healthBar:SetMinMaxValues(0, Partypethealthmax)
 	self.statsFrame.healthBar:SetValue(Partypethealth)
@@ -245,7 +243,7 @@ function XPerl_Party_Pet_UpdateHealth(self)
 				self.statsFrame.healthBar.text:SetText(Partypethealth - Partypethealthmax)
 			end
 		else
-			self.statsFrame.healthBar.text:SetFormattedText("%d%%",(100*(Partypethealth / Partypethealthmax))+0.5)
+			self.statsFrame.healthBar.text:SetFormattedText("%d%%", 100 * healthPct + 0.5)
 		end
 
 		self.statsFrame.healthBar.text:Show()
@@ -268,18 +266,16 @@ end
 -- XPerl_Party_Pet_UpdateMana
 local function XPerl_Party_Pet_UpdateMana(self)
 	if (self.partyid) then
-		local Partypetmana = UnitMana(self.partyid)
-		local Partypetmanamax = UnitManaMax(self.partyid)
+		local Partypetmana = UnitPower(self.partyid)
+		local Partypetmanamax = UnitPowerMax(self.partyid)
 
 		self.statsFrame.manaBar:SetMinMaxValues(0, Partypetmanamax)
 		self.statsFrame.manaBar:SetValue(Partypetmana)
 
-		pmanaPct = (Partypetmana * 100.0) / Partypetmanamax
-		pmanaPct =  format("%3.0f", pmanaPct)
 		if (UnitPowerType(self.partyid) >= 1) then
 			self.statsFrame.manaBar.text:SetText(Partypetmana)
 		else
-			self.statsFrame.manaBar.text:SetFormattedText("%d%%",(100*(Partypetmana / Partypetmanamax))+0.5)
+			self.statsFrame.manaBar.text:SetFormattedText("%d%%", 100 * Partypetmana / max(1, Partypetmanamax) + 0.5)
 		end
 	end
 end
@@ -374,7 +370,7 @@ function XPerl_Party_Pet_OnUpdate(self, elapsed)
 	for i,f in pairs(PartyPetFrames) do
 		if (f:IsShown()) then
 			if (f.PlayerFlash) then
-				XPerl_Party_Pet_CombatFlash(f, arg1, false)
+				XPerl_Party_Pet_CombatFlash(f, elapsed, false)
 			end
 			f.time = f.time + elapsed
 			if (f.time > 0.2) then
@@ -407,10 +403,10 @@ XPerl_ShowMessage("EXTRA EVENT")
 end
 
 -- UNIT_COMBAT
-function XPerl_Party_Pet_Events:UNIT_COMBAT()
-	if (arg2 == "HEAL") then
+function XPerl_Party_Pet_Events:UNIT_COMBAT(action, modifier, amount, school)
+	if (action == "HEAL") then
 		XPerl_Party_Pet_CombatFlash(self, 0, true, true)
-	elseif (arg4 and arg4 > 0) then
+	elseif (amount and amount > 0) then
 		XPerl_Party_Pet_CombatFlash(self, 0, true)
 	end
 end
@@ -419,7 +415,7 @@ end
 function XPerl_Party_Pet_Events:PLAYER_ENTERING_WORLD()
 	XPerl_Party_Pet_UpdateGUIDs()
 end
-XPerl_Party_Pet_Events.PARTY_MEMBERS_CHANGED = XPerl_Party_Pet_Events.PLAYER_ENTERING_WORLD
+XPerl_Party_Pet_Events.GROUP_ROSTER_UPDATE = XPerl_Party_Pet_Events.PLAYER_ENTERING_WORLD
 XPerl_Party_Pet_Events.UNIT_PET = XPerl_Party_Pet_Events.PLAYER_ENTERING_WORLD
 
 -- UNIT_FLAGS
@@ -427,7 +423,6 @@ function XPerl_Party_Pet_Events:UNIT_FLAGS()
 	XPerl_Party_Pet_UpdateCombat(self)
 end
 
-XPerl_Party_Pet_Events.UNIT_DYNAMIC_FLAGS = XPerl_Party_Pet_Events.UNIT_FLAGS
 
 -- UNIT_NAME_UPDATE
 function XPerl_Party_Pet_Events:UNIT_NAME_UPDATE()
@@ -465,20 +460,14 @@ end
 -- UNIT_DISPLAYPOWER
 function XPerl_Party_Pet_Events:UNIT_DISPLAYPOWER()
 	XPerl_SetManaBarType(self)
-end
-
--- UNIT_MANA
-function XPerl_Party_Pet_Events:UNIT_MANA()
 	XPerl_Party_Pet_UpdateMana(self)
 end
 
-XPerl_Party_Pet_Events.UNIT_MAXMANA	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_RAGE	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_MAXRAGE	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_FOCUS	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_MAXFOCUS	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_ENERGY	= XPerl_Party_Pet_Events.UNIT_MANA
-XPerl_Party_Pet_Events.UNIT_MAXENERGY	= XPerl_Party_Pet_Events.UNIT_MANA
+function XPerl_Party_Pet_Events:UNIT_POWER()
+	XPerl_Party_Pet_UpdateMana(self)
+end
+
+XPerl_Party_Pet_Events.UNIT_MAXPOWER = XPerl_Party_Pet_Events.UNIT_POWER
 
 -- EnableDisable()
 local function EnableDisable(self)
@@ -578,6 +567,10 @@ end
 
 -- XPerl_Party_Pet_Set_Bits
 function XPerl_Party_Pet_Set_Bits()
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_Party_Pet_Set_Bits)
+		return
+	end
 	for k,v in pairs(AllPetFrames) do
 		XPerl_Party_Pet_Set_Bits1(v)
 	end
@@ -592,8 +585,7 @@ function XPerl_Party_Pet_Set_Bits()
 		end
 	end
 
-	RegisterEvents(XPerl_Party_Pet_EventFrame, petconf.mana, {"UNIT_RAGE", "UNIT_MAXRAGE", "UNIT_ENERGY", "UNIT_MAXENERGY",
-										"UNIT_MANA", "UNIT_MAXMANA", "UNIT_DISPLAYPOWER"})
+	RegisterEvents(XPerl_Party_Pet_EventFrame, petconf.mana, {"UNIT_POWER", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER"})
 	RegisterEvents(XPerl_Party_Pet_EventFrame, petconf.name, {"UNIT_NAME_UPDATE"})
 	RegisterEvents(XPerl_Party_Pet_EventFrame, petconf.name and petconf.level, {"UNIT_LEVEL"})
 end

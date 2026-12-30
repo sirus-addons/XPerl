@@ -427,6 +427,9 @@
 				elseif (GetLocale() == "zhCN") then
 					XPerl_AggroPlayer:SetFont("Fonts/ZYHei.ttf", 42, "THICKOUTLINE")
 					XPerl_AggroPet:SetFont("Fonts/ZYHei.ttf", 16, "THICKOUTLINE")
+				else
+					XPerl_AggroPlayer:SetFont(STANDARD_TEXT_FONT, 42, "THICKOUTLINE")
+					XPerl_AggroPet:SetFont(STANDARD_TEXT_FONT, 16, "THICKOUTLINE")
 				end
 			</OnLoad>
 			<OnHide>
@@ -442,12 +445,12 @@
 		</Anchors>
 		<Layers>
 			<Layer level="OVERLAY">
-				<FontString name="$parentPlayer" outline="THICK" font="Fonts\FRIZQT__.TTF" justifyH="CENTER" text="XPERL_AGGRO_PLAYER" hidden="true">
+				<FontString name="$parentPlayer" outline="THICK" inherits="GameFontNormal" justifyH="CENTER" text="XPERL_AGGRO_PLAYER" hidden="true">
 					<FontHeight>
 						<AbsValue val="42"/>
 					</FontHeight>
 				</FontString>
-				<FontString name="$parentPet" outline="THICK" font="Fonts\FRIZQT__.TTF" justifyH="CENTER" text="XPERL_AGGRO_PET" hidden="true">
+				<FontString name="$parentPet" outline="THICK" inherits="GameFontNormal" justifyH="CENTER" text="XPERL_AGGRO_PET" hidden="true">
 					<Anchors>
 						<Anchor point="TOP" relativeTo="$parentPlayer" relativePoint="BOTTOM" />
 					</Anchors>

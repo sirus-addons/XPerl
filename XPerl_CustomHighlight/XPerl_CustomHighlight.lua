@@ -26,16 +26,12 @@ local function EnsureCustomConfig(db)
 	return db.custom
 end
 
-XPerl_RequestConfig(function(new) conf = EnsureCustomConfig(new) end, "$Revision: 368 $")
-
 local ch = CreateFrame("Frame", "XPerl_Custom")
 ch.active = {}
 ch:RegisterEvent("PLAYER_ENTERING_WORLD")
 ch:RegisterEvent("UNIT_AURA")
 ch:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-ch:RegisterEvent("MINIMAP_ZONE_CHANGED")
-
-ch.RaidFrameArray = XPerl_Raid_GetFrameArray()
+ch:RegisterEvent("ZONE_CHANGED")
 
 -- ch:OnEvent(event, a, b, c)
 function ch:OnEvent(event, a, b, c)
@@ -246,6 +242,32 @@ function ch:DefaultZoneData()
 		}
 end
 
+local oldZoneNames = {}
+if GetLocale() == "ruRU" then
+	local function alias(current, previous)
+		oldZoneNames[current], oldZoneNames[previous] = previous, current
+	end
+	alias(XPERL_LOC_ZONE_SERPENTSHRINE_CAVERN, "Змеиное святилище")
+	alias(XPERL_LOC_ZONE_HYJAL_SUMMIT, "Вершина Хиджала")
+	alias(XPERL_LOC_ZONE_SUNWELL_PLATEAU, "Плато Солнечного Колодца")
+	alias(XPERL_LOC_ZONE_NAXXRAMAS, "Naxxramas")
+	alias(XPERL_LOC_ZONE_OBSIDIAN_SANCTUM, "The Obsidian Sanctum")
+	alias(XPERL_LOC_ZONE_EYE_OF_ETERNITY, "The Eye of Eternity")
+	oldZoneNames["Око Вечности"] = XPERL_LOC_ZONE_EYE_OF_ETERNITY
+end
+
+function ch:GetZoneList(edit)
+	if conf.zones then return conf.zones end
+	local zones = self.defaultZones or self:DefaultZoneData()
+	if edit then
+		conf.zones = zones
+		self.defaultZones = nil
+	else
+		self.defaultZones = zones
+	end
+	return zones
+end
+
 -- SetDefaultZoneData
 function ch:SetDefaultZoneData()
 	if (conf) then
@@ -265,38 +287,40 @@ end
 
 -- ch:PLAYER_ENTERING_WORLD
 function ch:PLAYER_ENTERING_WORLD()
-	if (conf and conf.enable) then
-		if (not conf.zones) then
-			conf.zones = self:DefaultZoneData()
-		end
+	self.zoneDataRaw, self.zoneData = nil, nil
+	if conf and conf.enable then
+		local zones = self:GetZoneList()
 		local zoneName = GetRealZoneText()
-		self.zoneDataRaw = conf and conf.zones[zoneName]
-
-		if (self.zoneDataRaw) then
+		self.zoneDataRaw = zones[zoneName] or zones[oldZoneNames[zoneName]]
+		if not self.zoneDataRaw and zoneName == XPERL_LOC_ZONE_EYE_OF_ETERNITY then
+			self.zoneDataRaw = zones["Око Вечности"]
+		end
+		if type(self.zoneDataRaw) == "table" then
 			self.zoneData = {}
 			for spellid in pairs(self.zoneDataRaw) do
-				local spellName, rank, icon = GetSpellInfo(spellid)
-				if (spellName) then
-					self.zoneData[spellName] = icon
-				end
+				local spellName, _, icon = GetSpellInfo(spellid)
+				if spellName then self.zoneData[spellName] = icon or false end
 			end
-		else
-			self.zoneData = nil
 		end
-	else
-		self.zoneData = nil
 	end
+	self:UpdateUnits()
 end
 
 ch.ZONE_CHANGED_NEW_AREA = ch.PLAYER_ENTERING_WORLD
-ch.MINIMAP_ZONE_CHANGED = ch.PLAYER_ENTERING_WORLD
+ch.ZONE_CHANGED = ch.PLAYER_ENTERING_WORLD
 
 -- UpdateRoster
 function ch:UpdateUnits()
-	for unit,frame in pairs(self.RaidFrameArray) do
-		if (frame:IsShown()) then
-			self:Check(frame, unit)
-		end
+	local frames = XPerl_Raid_GetFrameArray and XPerl_Raid_GetFrameArray()
+	if not frames or not self.zoneData then
+		self:ClearAll()
+		return
+	end
+	for frame in pairs(self.active) do
+		if frames[frame.partyid] ~= frame then self:Clear(frame) end
+	end
+	for unit, frame in pairs(frames) do
+		self:Check(frame, unit)
 	end
 end
 
@@ -332,30 +356,38 @@ function ch:IconFree(icon)
 	self.usedIcons[icon] = nil
 end
 
+local function setStyle(icon)
+	icon:SetAlpha(conf.alpha or 0.5)
+	icon.tex:SetBlendMode(conf.blend or "ADD")
+end
+
+function ch:UpdateStyle()
+	if self.usedIcons then
+		for icon in pairs(self.usedIcons) do setStyle(icon) end
+	end
+end
+
 -- ch:Highlight
 function ch:Highlight(frame, mode, unit, debuff, buffIcon)
-	if (not self.active[frame]) then
-		self.active[frame] = buffIcon
-		local c = frame.customHighlight
-		if (not c) then
-			c = {}
-			frame.customHighlight = c
-		end
-		c.type = mode
-		local icon = self:IconAcquire()
+	local c = frame.customHighlight
+	if not c then
+		c = {}
+		frame.customHighlight = c
+	end
+	local icon = c.icon
+	if not icon then
+		icon = self:IconAcquire()
 		c.icon = icon
-
 		icon:ClearAllPoints()
 		icon:SetPoint("CENTER", frame, "CENTER")
-		local size = frame:GetHeight() * frame:GetEffectiveScale()
-		icon:SetWidth(size)
-		icon:SetHeight(size)
-		icon:SetAlpha(conf.alpha or 0.5)
-		icon.tex:SetBlendMode(conf.blend or "ADD")
-
-		icon.tex:SetTexture(buffIcon)
-		icon:Show()
 	end
+	self.active[frame] = buffIcon
+	c.type = mode
+	local size = frame:GetHeight() * frame:GetEffectiveScale() / icon:GetEffectiveScale()
+	icon:SetSize(size, size)
+	setStyle(icon)
+	icon.tex:SetTexture(buffIcon)
+	icon:Show()
 end
 
 -- Clear
@@ -363,7 +395,7 @@ function ch:Clear(frame)
 	if (self.active[frame]) then
 		self.active[frame] = nil
 		local c = frame.customHighlight
-		if (c) then
+		if (c and c.icon) then
 			self:IconFree(c.icon)
 			c.icon = nil
 		end
@@ -372,18 +404,14 @@ end
 
 -- Clear
 function ch:ClearAll()
-	for frame in pairs(self.usedIcons) do
-		local icon = self.usedIcons[frame]
-		self.usedIcons[frame] = true
-		tinsert(self.icons, icon)
-		self.active[frame] = nil
-		icon:Hide()
+	for frame in pairs(self.active) do
+		self:Clear(frame)
 	end
 end
 
 -- UNIT_AURA
 function ch:UNIT_AURA(unit)
-	local frame = XPerl_Raid_GetUnitFrameByUnit(unit)
+	local frame = XPerl_Raid_GetUnitFrameByUnit and XPerl_Raid_GetUnitFrameByUnit(unit)
 	if (frame) then
 		self:Check(frame, unit)
 	end
@@ -391,8 +419,8 @@ end
 
 -- ch:Check
 function ch:Check(frame, unit)
-	if (not conf or not conf.enable) then
-		return
+	if (not conf or not conf.enable or not frame:IsVisible()) then
+		return self:Clear(frame)
 	end
 
 	local z = self.zoneData
@@ -402,7 +430,7 @@ function ch:Check(frame, unit)
 			if (not unit) then
 				unit = SecureButton_GetUnit(frame)
 				if (not unit) then
-					return
+				return self:Clear(frame)
 				end
 			end
 		end
@@ -412,8 +440,8 @@ function ch:Check(frame, unit)
 			if (not name) then
 				break
 			end
-			if (z[name]) then
-				self:Highlight(frame, "debuff", unit, name, buffIcon)
+			if z[name] ~= nil and (buffIcon or z[name]) then
+				self:Highlight(frame, "debuff", unit, name, buffIcon or z[name])
 				return
 			end
 		end
@@ -422,10 +450,12 @@ function ch:Check(frame, unit)
 	self:Clear(frame)
 end
 
-if (not conf) then
-	conf = EnsureCustomConfig(nil)
-end
-
 ch:SetScript("OnEvent", ch.OnEvent)
-
-ch:PLAYER_ENTERING_WORLD()
+XPerl_RequestConfig(function(new)
+	conf = EnsureCustomConfig(new)
+	ch:PLAYER_ENTERING_WORLD()
+end, "$Revision: 368 $")
+if not conf then
+	conf = EnsureCustomConfig(nil)
+	ch:PLAYER_ENTERING_WORLD()
+end

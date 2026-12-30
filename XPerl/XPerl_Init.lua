@@ -3,11 +3,10 @@
 -- License: GNU GPL v3, 29 June 2007 (see LICENSE.txt)
 
 local init_done, gradient, conf, doneOptions
-local lastName, lastWith, lastNamesList, lastNamesCount
 local errorCount = 0
 XPerl_RequestConfig(function(new) conf = new end, "$Revision: 396 $")
 
-local classOrder = {"WARRIOR", "DEATHKNIGHT", "ROGUE", "HUNTER", "DRUID", "SHAMAN", "PALADIN", "PRIEST", "MAGE", "WARLOCK"}
+local classOrder = {"WARRIOR", "DEATHKNIGHT", "ROGUE", "HUNTER", "DRUID", "SHAMAN", "PALADIN", "PRIEST", "MAGE", "WARLOCK", "MONK"}
 
 -- SetTex
 local highlightPositions = {	{0, 0.25, 0, 0.5},
@@ -157,99 +156,9 @@ function XPerl_pcall(...)
 end
 
 -- GetNamesWithoutBuff
-local matches
-if select(4, _G.GetBuildInfo()) >= 40000 then
-	matches = {
-		{GetSpellInfo(21562)},				-- Fortitude
-		{GetSpellInfo(1459)},				-- Intellect
-		{GetSpellInfo(1126)},				-- Mark of the Wild
-		{GetSpellInfo(27683)},				-- Shadow Protection
-		{GetSpellInfo(19740)},				-- Blessing of Might
-		{GetSpellInfo(20217)},				-- Blessing of Kings
-	}
-else
-	matches = {
-		{GetSpellInfo(48161), GetSpellInfo(48162)},				-- Fortitude
-		{GetSpellInfo(42995), GetSpellInfo(43002)},				-- Intellect
-		{GetSpellInfo(26990), GetSpellInfo(26991)},				-- Mark of the Wild
-		{GetSpellInfo(48169), GetSpellInfo(48170)},				-- Shadow Protection
-		{GetSpellInfo(48073), GetSpellInfo(48074)},				-- Spirit
-		{GetSpellInfo(27140), GetSpellInfo(27141)},				-- Blessing of Might
-		{GetSpellInfo(27142), GetSpellInfo(27143)},				-- Blessing of Wisdom
-		{GetSpellInfo(20217), GetSpellInfo(25898)},				-- Blessing of Kings
-		{GetSpellInfo(20911), GetSpellInfo(25899)},				-- Blessing of Sanctuary
-	}
-end
-
-local checkExpiring
 local function GetNamesWithoutBuff(spellName, with, filter)
-    if (spellName == lastName and with == lastWith and lastNamesList) then
-        return lastNamesList, lastNamesCount
-    end
-
     local count = 0
     local names
-    local unitName
-
-    local class = select(2, UnitClass("player"))
-
-    -- (остальная инициализация checkExpiring остается без изменений)
-    if select(4, _G.GetBuildInfo()) >= 40000 then
-        if (not checkExpiring) then
-            local cet = {}
-            if (class == "PRIEST" or IsRaidOfficer()) then
-                cet[GetSpellInfo(21562)] = 2
-                cet[GetSpellInfo(27683)] = 2
-            end
-            if (class == "DRUID" or IsRaidOfficer()) then
-                cet[GetSpellInfo(1126)] = 2
-                cet[GetSpellInfo(467)] = 1
-            end
-            if (class == "MAGE" or IsRaidOfficer()) then
-                cet[GetSpellInfo(1459)] = 2
-            end
-            if (class == "PALADIN" or IsRaidOfficer()) then
-                cet[GetSpellInfo(19740)] = 2
-                cet[GetSpellInfo(20217)] = 2
-            end
-            checkExpiring = cet
-        end
-    else
-        if (not checkExpiring) then
-            local cet = {}
-            if (class == "PRIEST" or IsRaidOfficer()) then
-                cet[GetSpellInfo(21562)] = 2
-                cet[GetSpellInfo(48162)] = 2
-                cet[GetSpellInfo(48073)] = 2
-                cet[GetSpellInfo(48074)] = 2
-                cet[GetSpellInfo(48169)] = 2
-                cet[GetSpellInfo(48170)] = 2
-            end
-            if (class == "DRUID" or IsRaidOfficer()) then
-                cet[GetSpellInfo(26990)] = 2
-                cet[GetSpellInfo(26991)] = 2
-                cet[GetSpellInfo(53307)] = 1
-            end
-            if (class == "MAGE" or IsRaidOfficer()) then
-                cet[GetSpellInfo(42995)] = 2
-                cet[GetSpellInfo(43002)] = 2
-                cet[GetSpellInfo(43015)] = 1
-                cet[GetSpellInfo(43017)] = 1
-            end
-            if (class == "PALADIN" or IsRaidOfficer()) then
-                cet[GetSpellInfo(27140)] = 2
-                cet[GetSpellInfo(27141)] = 2
-                cet[GetSpellInfo(27142)] = 2
-                cet[GetSpellInfo(27143)] = 2
-                cet[GetSpellInfo(20217)] = 2
-                cet[GetSpellInfo(25898)] = 2
-                cet[GetSpellInfo(20911)] = 2
-                cet[GetSpellInfo(25899)] = 2
-            end
-            checkExpiring = cet
-        end
-    end
-
     local withList = XPerl_GetReusableTable()
 
     for unitid, unitName, unitClass, group, zone, online, dead in XPerl_NextMember do
@@ -259,37 +168,26 @@ local function GetNamesWithoutBuff(spellName, with, filter)
             use = true
         else
             if (conf.raid.sortByClass) then
-                if (conf.raid.class and conf.raid.class[group] and conf.raid.class[group].enable) then
-                    use = (unitClass == conf.raid.class[group].name)
-                else
-                    use = false
+                for _, entry in ipairs(conf.raid.class) do
+                    if entry.name == unitClass then
+                        use = entry.enable
+                        break
+                    end
                 end
             else
                 use = conf.raid.group and conf.raid.group[group]
             end
         end
 
-        if (unitName and use and online and not dead) then
+        if (unitName and unitClass and use and online and not dead) then
             local hasBuff = false
-            for num = 1,25 do
-                local name, rank, buffTexture, buffCount, _, fullDuration, endTime, isMine, isStealable = UnitAura(unitid, num, filter)
-                if (not name) then
+            for num = 1, 40 do
+                local name = UnitAura(unitid, num, filter)
+                if not name then
                     break
-                end
-
-                if (name == spellName) then
+                elseif name == spellName then
                     hasBuff = true
                     break
-                else
-                    for dups,pair in pairs(matches) do
-                        if (name == pair[1] or (pair[2] and name == pair[2])) then
-                            if (spellName == pair[1] or (pair[2] and spellName == pair[2])) then
-                                hasBuff = true
-                                break
-                            end
-                        end
-                    end
-                    if hasBuff then break end
                 end
             end
 
@@ -359,11 +257,6 @@ local function GetNamesWithoutBuff(spellName, with, filter)
 
     XPerl_FreeTable(withList)
 
-    lastNamesList = names
-    lastName = spellName
-    lastWith = with
-    lastNamesCount = count
-
     return names, count
 end
 
@@ -402,26 +295,21 @@ local function XPerl_GetAuraInfo(unit, index, filter)
 end
 
 local function XPerl_ResolveCasterName(caster)
-	if (not caster or caster == "") then
+	if type(caster) ~= "string" or caster == "" then
 		return
 	end
 
-	if (caster == "player") then
-		return UnitFullName("player")
-	end
-
-	if (UnitExists(caster)) then
-		return UnitFullName(caster)
-	end
-
-	if (UnitTokenFromGUID and type(caster) == "string" and strsub(caster, 1, 6) == "Player") then
-		local token = UnitTokenFromGUID(caster)
-		if (token and UnitExists(token)) then
-			return UnitFullName(token)
+	local unit = caster
+	if strmatch(caster, "^0[xX]%x+$") then
+		unit = UnitTokenFromGUID(caster)
+		if not unit then
+			return
 		end
 	end
-
-	if (type(caster) == "string" and not strmatch(caster, "^[0-9A-Fa-fxX]+$") and not strmatch(caster, "^Creature%-") and not strmatch(caster, "^Pet%-") and not strmatch(caster, "^Vehicle%-")) then
+	if UnitExists(unit) then
+		return UnitFullName(unit), unit
+	end
+	if not strmatch(caster, "^%a+%-%d+%-") and not strmatch(caster, "^[0-9A-Fa-fxX]+$") then
 		return caster
 	end
 end
@@ -431,20 +319,12 @@ local function XPerl_AddCasterLine(tooltip, caster)
 		return
 	end
 
-	local casterName = XPerl_ResolveCasterName(caster)
+	local casterName, casterUnit = XPerl_ResolveCasterName(caster)
 	if (not casterName) then
 		return
 	end
 
 	local c
-	local casterUnit = (UnitExists(caster) and caster) or nil
-	if (not casterUnit and UnitTokenFromGUID and type(caster) == "string" and strsub(caster, 1, 6) == "Player") then
-		casterUnit = UnitTokenFromGUID(caster)
-		if (casterUnit and not UnitExists(casterUnit)) then
-			casterUnit = nil
-		end
-	end
-
 	if (casterUnit and UnitIsPlayer(casterUnit)) then
 		local _, class = UnitClass(casterUnit)
 		c = class and (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
@@ -468,7 +348,7 @@ function XPerl_AddBuffTooltipExtras(tooltip, partyid, buffID, filter)
 	
 	local dbg_with = XPERL_RAID_TOOLTIP_WITHBUFF
 	local dbg_without = XPERL_RAID_TOOLTIP_WITHOUTBUFF
-	if (GetNumPartyMembers() > 0 or GetNumRaidMembers() > 0) then
+	if (GetNumSubgroupMembers() > 0 or XPerl_RaidCount() > 0) then
 		if (conf.buffHelper.enable and partyid and (UnitInParty(partyid) or UnitInRaid(partyid))) then
 			if (name) then
 				local names, foundCount = GetNamesWithoutBuff(name, IsAltKeyDown(), filter)
@@ -540,69 +420,7 @@ function XPerl_Init()
 		hooksecurefunc(GameTooltip, "SetUnitDebuff", XPerl_GameTooltipSetUnitDebuff)
 	end
 
-	DisableAddOn("XPerl_TeamSpeak")
-
-	-- Check for eCastbar and disable old frame if used.
-	if (eCastingBar_Saved and eCastingBar_Player and eCastingBar_Saved[eCastingBar_Player].Enabled == 1) then
-		conf.player.castBar.original = nil
-	elseif (BCastBar and BCastingBar and BCastBarDragButton) then
-		conf.player.castBar.original = nil
-	end
-
 	XPerl_pcall(XPerl_OptionActions)
-
-	--PartyMemberFrame:UnregisterEvent("UNIT_NAME_UPDATE")
-
-	if (CT_PartyBuffFrame1) then
-		if (XPerl_party1) then
-			CT_PartyBuffFrame1:Hide()
-			CT_PartyBuffFrame2:Hide()
-			CT_PartyBuffFrame3:Hide()
-			CT_PartyBuffFrame4:Hide()
-		end
-		if (XPerl_Player_Pet) then
-			CT_PetBuffFrame:Hide()
-		end
-	end
-
-	if (CT_RAMTGroup) then
-		-- Fix CTRA lockup issues for WoW 2.1
-		-- Sure it's not my responsibility, but you can bet your ass I'll get blamed for it's lockups...
-		CT_RAMTGroup:UnregisterEvent("UNIT_NAME_UPDATE")
-		if (CT_RAMTTGroup) then	CT_RAMTTGroup:UnregisterEvent("UNIT_NAME_UPDATE")	end
-		if (CT_RAPTGroup) then	CT_RAPTGroup:UnregisterEvent("UNIT_NAME_UPDATE")	end
-		if (CT_RAPTTGroup) then	CT_RAPTTGroup:UnregisterEvent("UNIT_NAME_UPDATE")	end
-		if (CT_RAGroup1) then
-			for i = 1,8 do
-				local f = _G["CT_RAGroup"..i]
-				if (f) then	f:UnregisterEvent("UNIT_NAME_UPDATE")		end
-			end
-		end
-	end
-
-	local name, title, notes, enabled = GetAddOnInfo("SupportFuncs")
-	if (name and enabled) then
-		local ver = GetAddOnMetadata(name, "Version")
-		if (tonumber(ver) < 20000.2) then
-			XPerl_Notice("Out-dated version of SupportFuncs detected. This will break the X-Perl Range Finder by replacing standard Blizzard API functions.")
-		end
-	end
-
-	name, title, notes, enabled = GetAddOnInfo("AutoBar")
-	if (name and enabled) then
-		local ver = GetAddOnMetadata(name, "Version")
-		if (ver < "2.01.00.02 beta") then
-			XPerl_Notice("Out-dated version of AutoBar detected. This will taint the Targetting system for all mods that use them, including X-Perl.")
-		end
-	end
-
-	name, title, notes, enabled = GetAddOnInfo("TrinityBars")
-	if (name and enabled) then
-		local ver = GetAddOnMetadata(name, "Version")
-		if (ver <= "20003.14") then
-			XPerl_Notice("Out-dated version of TrinityBars detected. This will taint the Targetting system for all mods that use them, including X-Perl.")
-		end
-	end
 
 	if (EarthFeature_AddButton) then
 		EarthFeature_AddButton ({name = XPerl_ProductName,
@@ -881,10 +699,11 @@ function XPerl_OptionActions(which)
 	end
 
 	if (conf.showTutorials) then
-		if (not IsAddOnLoaded("XPerl_Tutorial")) then
-			EnableAddOn("XPerl_Tutorial")
+		if not IsAddOnLoaded("XPerl_Tutorial") and XPerl_TutorialAvailable() then
 			LoadAddOn("XPerl_Tutorial")
 		end
+	elseif type(XPerl_Tutorial) == "table" then
+		XPerl_Tutorial:ClearPending()
 	end
 
 	conf.transparency.frame	= min(max(tonumber(conf.transparency.frame or 1), 0), 1)
@@ -903,7 +722,5 @@ function XPerl_OptionActions(which)
 	XPerl_pcall(XPerl_SetTextTransparency)
 	doneOptions = true
 
-	if (conf.buffs.blizzardCooldowns and BuffFrame and BuffFrame:IsShown()) then
-		BuffFrame_Update()
-	end
+	XPerl_UpdateBlizzardCooldowns()
 end

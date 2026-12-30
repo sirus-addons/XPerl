@@ -2,66 +2,6 @@
 
 	<Script file="XPerl_Player.lua"/>
 
-	<Button name="XPerl_RuneButtonIndividualTemplate" virtual="true" hidden="false">
-		<Size>
-			<AbsDimension x="22" y="22"/>
-		</Size>
-		<Frames>
-			<Cooldown name="$parentCooldown" drawEdge="true" frameStrata="LOW">
-				<Anchors>
-					<Anchor point="TOPLEFT">
-						<Offset>
-							<AbsDimension x="0" y="0"/>
-						</Offset>
-					</Anchor>
-					<Anchor point="BOTTOMRIGHT">
-						<Offset>
-							<AbsDimension x="0" y="1"/>
-						</Offset>
-					</Anchor>
-				</Anchors>
-			</Cooldown>
-			<Frame frameStrata="MEDIUM" setAllPoints="true" name="$parentShine">
-				<Layers>
-					<Layer level="OVERLAY">
-						<Texture name="$parentTexture" file="Interface\ComboFrame\ComboPoint" alphaMode="ADD" hidden="true">
-							<Size x="60" y="35"/>
-							<Anchors>
-								<Anchor point="CENTER">
-									<Offset x="0" y="0"/>
-								</Anchor>
-							</Anchors>
-							<TexCoords left="0.5625" right="1" top="0" bottom="1"/>
-						</Texture>
-					</Layer>
-				</Layers>
-			</Frame>
-		</Frames>
-		<Layers>
-			<Layer level="ARTWORK">
-				<Texture name="$parentRune" file="Interface\PlayerFrame\UI-PlayerFrame-Deathknight-Blood">
-					<Anchors>
-						<Anchor point="TOPLEFT">
-							<Offset>
-								<AbsDimension x="1" y="-1"/>
-							</Offset>
-						</Anchor>
-						<Anchor point="BOTTOMRIGHT">
-							<Offset>
-								<AbsDimension x="-1" y="1"/>
-							</Offset>
-						</Anchor>
-					</Anchors>
-				</Texture>
-			</Layer>
-		</Layers>
-		<Scripts>
-			<OnLoad function="RuneButton_OnLoad"/>
-			<OnEnter function="RuneButton_OnEnter"/>
-			<OnLeave function="RuneButton_OnLeave"/>
-		</Scripts>
-	</Button>
-
 	<Button name="XPerl_Player" inherits="SecureUnitButtonTemplate" clampedToScreen="true" frameStrata="LOW" movable="true" parent="UIParent">
 		<Size>
 			<AbsDimension x="220" y="60"/>
@@ -89,13 +29,11 @@
 			</OnLoad>
 			<OnDragStart>
 				if (XPerlLocked == 0) then
-					self:StartMoving()
+					XPerl_StartMoving(self)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				self:StopMovingOrSizing()
-				XPerl_SwitchAnchor(self, "TOPLEFT")
-				XPerl_SavePosition(self)
+				XPerl_StopMoving(self)
 			</OnDragStop>
 		</Scripts>
 
@@ -122,13 +60,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							XPerl_Player:StartMoving()
+							XPerl_StartMoving(XPerl_Player)
 						end
 					</OnDragStart>
 					<OnDragStop>
-						XPerl_Player:StopMovingOrSizing()
-						XPerl_SwitchAnchor(XPerl_Player, "TOPLEFT")
-						XPerl_SavePosition(XPerl_Player)
+						XPerl_StopMoving(XPerl_Player)
 					</OnDragStop>
 				</Scripts>
 				<Size>

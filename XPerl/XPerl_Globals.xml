@@ -9,6 +9,7 @@
 	<Script file="localization.koKR.lua"/>
 	<Script file="localization.ruRU.lua"/>
 	<Script file="XPerl_Globals.lua"/>
+	<Script file="XPerl_Defaults.lua"/>
 	<Script file="XPerl_Init.lua"/>
 	<Script file="XPerl_Voice.lua"/>
 	<Script file="XPerl_Slash.lua"/>

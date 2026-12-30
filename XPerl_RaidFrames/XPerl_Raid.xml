@@ -2,7 +2,7 @@
 	<Script file="localization.enUS.lua"/>
 	<Script file="localization.deDE.lua"/>
 	<Script file="localization.frFR.lua"/>
-	<Script file="Localization.esES.lua"/>
+	<Script file="localization.esES.lua"/>
 	<Script file="localization.zhCN.lua"/>
 	<Script file="localization.zhTW.lua"/>
 	<Script file="localization.koKR.lua"/>
@@ -44,6 +44,11 @@
 	</StatusBar>
 
 	<Button name="XPerl_Raid_FrameTemplate" frameStrata="LOW" virtual="true" hidden="true" inherits="SecureActionButtonTemplate">
+		<Attributes>
+			<Attribute name="useOnKeyDown" type="boolean" value="false"/>
+			<Attribute name="*type1" type="string" value="target"/>
+			<Attribute name="*type2" type="string" value="togglemenu"/>
+		</Attributes>
 		<Size>
 			<!-- The size of this frame determines what can be clicked for the menu and moving, hence it is the same size as the name frame. -->
 			<AbsDimension x="80" y="40"/>
@@ -65,6 +70,12 @@
 
 		<Frames>
 			<Button name="$parentnameFrame" inherits="SecureActionButtonTemplate">
+				<Attributes>
+					<Attribute name="useOnKeyDown" type="boolean" value="false"/>
+					<Attribute name="useparent-unit" type="boolean" value="true"/>
+					<Attribute name="*type1" type="string" value="target"/>
+					<Attribute name="*type2" type="string" value="togglemenu"/>
+				</Attributes>
 				<Scripts>
 					<OnLoad>
 						self:RegisterForClicks("AnyUp")
@@ -280,18 +291,11 @@
 			<OnLoad function="XPerl_Raid_HeaderOnLoad"/>
 			<OnDragStart>
 				if (XPerlLocked == 0 or self:GetID() == 99) then
-					if (not InCombatLockdown()) then
-						self:SetFrameStrata("DIALOG")
-					end
-					self:StartMoving()
+					XPerl_StartMoving(self, true)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				self:StopMovingOrSizing()
-				if (not InCombatLockdown()) then
-					self:SetFrameStrata("LOW")
-				end
-				XPerl_SavePosition(self)
+				XPerl_StopMoving(self)
 			</OnDragStop>
 		</Scripts>
 
@@ -339,12 +343,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							self:GetParent():StartMoving()
+							XPerl_StartMoving(self:GetParent())
 						end
 					</OnDragStart>
 					<OnDragStop>
-						self:GetParent():StopMovingOrSizing()
-						XPerl_SavePosition(self:GetParent())
+						XPerl_StopMoving(self:GetParent())
 					</OnDragStop>
 				</Scripts>
 			</Frame>
@@ -421,6 +424,13 @@
 			</Anchor>
 		</Anchors>
 	</Frame>
+	<Frame name="XPerl_Raid_Title11" parent="UIParent" inherits="XPerl_Raid_TitleDragTemplate" id="11">
+		<Anchors>
+			<Anchor point="TOPLEFT">
+				<Offset><AbsDimension x="760" y="-465"/></Offset>
+			</Anchor>
+		</Anchors>
+	</Frame>
 
 	<Frame name="XPerl_Raid_Grp1" parent="XPerl_Raid_Title1" inherits="XPerl_Raid_TitleFrameTemplate" id="1">
 		<Anchors>
@@ -477,6 +487,11 @@
 	</Frame>
 
 	<Frame name="XPerl_Raid_Grp10" parent="XPerl_Raid_Title10" inherits="XPerl_Raid_TitleFrameTemplate" id="10">
+		<Anchors>
+			<Anchor point="TOPLEFT" relativePoint="BOTTOMLEFT"/>
+		</Anchors>
+	</Frame>
+	<Frame name="XPerl_Raid_Grp11" parent="XPerl_Raid_Title11" inherits="XPerl_Raid_TitleFrameTemplate" id="11">
 		<Anchors>
 			<Anchor point="TOPLEFT" relativePoint="BOTTOMLEFT"/>
 		</Anchors>

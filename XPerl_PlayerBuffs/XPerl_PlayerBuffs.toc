@@ -1,12 +1,13 @@
-## Interface: 30300
+## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: X-Perl |cffeda55fPlayer Buffs|r by |cFFFF8080Zek|r
 ## Title-ruRU: X-Perl |cffeda55fБаффы игрока|r
 ## Title-zhCN: X-Perl |cffeda55f玩家Buff|r
 ## Title-zhTW: X-Perl |cffeda55f玩家增益狀態|r 由 |cFFFF8080Zek|r 開發
-## Notes: |@Version: 3@|Gives buff icons on the X-Perl player frame.
-## Notes-ruRU: |@Version: 3@|Отображает иконки баффов на фрейме игрока.
-## Notes-zhTW: |@Version: 3@|給予 X-Perl 玩家框架增益狀態圖標功能.
-## Author: Zek
+## Notes: Gives buff icons on the X-Perl player frame.
+## Notes-ruRU: Отображает иконки баффов на фрейме игрока.
+## Notes-zhTW: 給予 X-Perl 玩家框架增益狀態圖標功能.
+## Author: Sirus
 ## X-License: GNU GPL v3, 29 June 2007
 ## RequiredDeps: XPerl_Player
 ## X-Curse-Packaged-Version: r412

@@ -17,12 +17,11 @@
 			</OnLoad>
 			<OnDragStart>
 				if (XPerlLocked == 0) then
-					XPerl_Party_Anchor:StartMoving()
+					XPerl_StartMoving(XPerl_Party_Anchor)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				XPerl_Party_Anchor:StopMovingOrSizing()
-				XPerl_SavePosition(XPerl_Party_Anchor)
+				XPerl_StopMoving(XPerl_Party_Anchor)
 			</OnDragStop>
 		</Scripts>
 
@@ -46,12 +45,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							XPerl_Party_Anchor:StartMoving()
+							XPerl_StartMoving(XPerl_Party_Anchor)
 						end
 					</OnDragStart>
 					<OnDragStop>
-						XPerl_Party_Anchor:StopMovingOrSizing()
-						XPerl_SavePosition(XPerl_Party_Anchor)
+						XPerl_StopMoving(XPerl_Party_Anchor)
 					</OnDragStop>
 				</Scripts>
 				<Size>
@@ -274,7 +272,7 @@
 					<OnLoad>
 						self:SetFrameLevel(self:GetParent():GetFrameLevel() + 1)
 						self:RegisterForClicks("AnyUp")
-						XPerl_SecureUnitButton_OnLoad(self, nil, XPerl_ShowGenericMenu)
+						XPerl_SecureUnitButton_OnLoad(self)
 						self:SetAttribute("useparent-unit", true)
 						self:SetAttribute("unitsuffix", "target")
 						self:SetScript("OnEnter", XPerl_Unit_OnEnter)
@@ -439,12 +437,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							XPerl_Party_Anchor:StartMoving()
+							XPerl_StartMoving(XPerl_Party_Anchor)
 						end
 					</OnDragStart>
 					<OnDragStop>
-						XPerl_Party_Anchor:StopMovingOrSizing()
-						XPerl_SavePosition(XPerl_Party_Anchor)
+						XPerl_StopMoving(XPerl_Party_Anchor)
 					</OnDragStop>
 				</Scripts>
 				<Layers>

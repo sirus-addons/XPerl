@@ -11,22 +11,18 @@ local perc1F = "%.1f"..PERCENT_SYMBOL
 local percD = "%d"..PERCENT_SYMBOL
 
 local format = format
-local GetNumRaidMembers = GetNumRaidMembers
+local XPerl_RaidCount = XPerl_RaidCount
 local UnitIsDead = UnitIsDead
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 local UnitIsGhost = UnitIsGhost
 local UnitIsAFK = UnitIsAFK
-local UnitMana = UnitMana
-local UnitManaMax = UnitManaMax
-local UnitName = UnitName
 local UnitPower = UnitPower
+local UnitPowerMax = UnitPowerMax
+local UnitName = UnitName
 local UnitPowerType = UnitPowerType
 local XPerl_SetHealthBar = XPerl_SetHealthBar
 
-local XPerl_Player_InitDK
-local XPerl_Player_InitWarlock
-local XPerl_Player_InitPaladin
-local XPerl_Player_InitMoonkin
+local InitClassPower
 
 local XPerl_PlayerStatus_OnUpdate
 local XPerl_Player_HighlightCallback
@@ -42,8 +38,8 @@ function XPerl_Player_OnLoad(self)
 
 	CombatFeedback_Initialize(self, self.hitIndicator.text, 30)
 
-	XPerl_SecureUnitButton_OnLoad(self, "player", nil, PlayerFrameDropDown, PlayerFrame.menu)
-	XPerl_SecureUnitButton_OnLoad(self.nameFrame, "player", nil, PlayerFrameDropDown, PlayerFrame.menu)
+	XPerl_SecureUnitButton_OnLoad(self, "player")
+	XPerl_SecureUnitButton_OnLoad(self.nameFrame, "player")
 
 	self:RegisterEvent("VARIABLES_LOADED")
 
@@ -68,15 +64,8 @@ function XPerl_Player_OnLoad(self)
 			self.timer:Hide()
 		end)
 
-	XPerl_Player_InitDK(self)
+	InitClassPower(self)
 	XPerl_Player_SetupDK(self)
-
-	--Only initalize this function if it's cataclym client.
-	if select(4, _G.GetBuildInfo()) >= 40000 then
-		XPerl_Player_InitWarlock(self)
-		XPerl_Player_InitPaladin(self)
-		XPerl_Player_InitMoonkin(self)
-	end
 
 	XPerl_RegisterHighlight(self.highlight, 3)
 	XPerl_RegisterPerlFrames(self, {self.nameFrame, self.statsFrame, self.levelFrame, self.portraitFrame, self.groupFrame, self.runes})
@@ -106,32 +95,9 @@ end
 local function UpdateAssignedRoles(self)
 	local unit = self.partyid
 	local icon = self.nameFrame.roleIcon
-	local isTank, isHealer, isDamage
-	local isInstance = select(2, IsInInstance())
-	if (select(2, IsInInstance()) == "party") then
-		-- No point getting it otherwise, as they can be wrong. Usually the values you had
-		-- from previous instance if you're running more than one with the same people
-		
-		-- According to http://forums.worldofwarcraft.com/thread.html?topicId=26560499864
-		-- this is the new way to check for roles
-		if select(4, _G.GetBuildInfo()) >= 40000 then
-			role = UnitGroupRolesAssigned(unit)
-			isTank = false;
-			isHealer = false;
-			isDamage = false;
-			if role == "TANK" then
-				isTank = true
-			elseif role == "HEALER" then
-				isHealer = true
-			elseif role == "DAMAGER" then
-				isDamage = true
-			end
-		else
-			isTank, isHealer, isDamage = UnitGroupRolesAssigned("player")
-		end
-		
-	end
-	
+	local role = unit and UnitGroupRolesAssigned(unit)
+	local isTank, isHealer, isDamage = role == "TANK", role == "HEALER", role == "DAMAGER"
+
 	-- role icons option check by playerlin
         if (conf and conf.xperlOldroleicons) then
                 if isTank then
@@ -194,7 +160,7 @@ function XPerl_Player_UpdateLeader(self)
 	end
 
 	-- Leader
-	if (IsPartyLeader()) then
+	if (UnitIsGroupLeader("player")) then
 		nf.leaderIcon:Show()
 	else
 		nf.leaderIcon:Hide()
@@ -202,8 +168,8 @@ function XPerl_Player_UpdateLeader(self)
 
 	UpdateAssignedRoles(self)
 
-	if (pconf and pconf.partyNumber and GetNumRaidMembers() > 0) then
-		for i = 1,GetNumRaidMembers() do
+	if (pconf and pconf.partyNumber and XPerl_RaidCount() > 0) then
+		for i = 1,XPerl_RaidCount() do
 			local name, rank, subgroup = GetRaidRosterInfo(i)
 			if (UnitIsUnit("raid"..i, "player")) then
 				if (pconf.withName) then
@@ -414,6 +380,7 @@ end
 local function XPerl_Player_DruidBarUpdate(self)
 	local manaPct
 	local druidBar = self.statsFrame.druidBar
+	if (not druidBar) then return end
 
 	local maxMana = UnitPowerMax("player", 0)
 	local currMana = UnitPower("player", 0)
@@ -422,10 +389,10 @@ local function XPerl_Player_DruidBarUpdate(self)
 	druidBar:SetValue(currMana or 0)
 	druidBar.text:SetFormattedText("%d/%d", ceil(currMana or 0), maxMana or 1)
 
-	druidBar.percent:SetFormattedText(percD, currMana * 100 / maxMana)
+	druidBar.percent:SetFormattedText(percD, currMana * 100 / max(1, maxMana))
 
 	local druidBarExtra
-	if (UnitPowerType(self.partyid) > 0) then
+	if (maxMana > 0 and UnitPowerType(self.partyid) > 0) then
 		druidBar.text:Show()
 		if (pconf.percent) then
 			druidBar.percent:Show()
@@ -441,12 +408,9 @@ local function XPerl_Player_DruidBarUpdate(self)
 		druidBarExtra = 0
 	end
 
-	if select(4, _G.GetBuildInfo()) >= 40000 then
-		if select(5, GetTalentTabInfo(1)) >= 31 then
-			self.eclipse:Show()
-		else
-			self.eclipse:Hide()
-		end
+	if (InCombatLockdown()) then
+		XPerl_QueueOutOfCombat(XPerl_Player_DruidBarUpdate, self)
+		return
 	end
 
 	local h = 40 + ((druidBarExtra + (pconf.repBar or 0) + (pconf.xpBar or 0)) * 10)
@@ -472,8 +436,8 @@ end
 -- XPerl_Player_UpdateMana
 local function XPerl_Player_UpdateMana(self)
 	local mb = self.statsFrame.manaBar
-	local playermana = UnitMana(self.partyid)
-	local playermanamax = UnitManaMax(self.partyid)
+	local playermana = UnitPower(self.partyid)
+	local playermanamax = UnitPowerMax(self.partyid)
 	mb:SetMinMaxValues(0, playermanamax)
 	mb:SetValue(playermana)
 
@@ -481,7 +445,7 @@ local function XPerl_Player_UpdateMana(self)
 	if (UnitPowerType(self.partyid) >= 1) then
 		mb.percent:SetText(playermana)
 	else
-		mb.percent:SetFormattedText(percD, (playermana * 100.0) / playermanamax)
+		mb.percent:SetFormattedText(percD, (playermana * 100.0) / max(1, playermanamax))
 	end
 	
 	mb.tex:SetTexCoord(0, playermanamax > 0 and max(0, playermana / playermanamax) or 0, 0, 1)
@@ -601,15 +565,6 @@ function XPerl_Player_OnUpdate(self, elapsed)
 		XPerl_Player_CombatFlash(self, elapsed, false)
 	end
 
-	XPerl_Player_UpdateMana(self)
-	
-	-- Attempt to fix "not-updating bug", suggested by Taylla @ Curse
-	-- comment 1st, 2nd and 4th line.
-	-- if (self.updateAFK) then
-	-- 	self.updateAFK = nil
-	        XPerl_Player_UpdateHealth(self)
-	-- end	
-
 	if (IsResting() and UnitLevel("player") < MAX_PLAYER_LEVEL) then
 		self.restingDelay = (self.restingDelay or 2) - elapsed
 		if (self.restingDelay <= 0) then
@@ -663,7 +618,7 @@ end
 -------------------
 function XPerl_Player_OnEvent(self, event, arg1, ...)
 	if (strsub(event, 1, 5) == "UNIT_") then
-	 	if (arg1 == "player" or arg1 == "vehicle") then
+		if (arg1 == self.partyid or (arg1 == "player" and (event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE"))) then
 			XPerl_Player_Events[event](self, ...)
 		end
 	else
@@ -676,27 +631,27 @@ function XPerl_Player_Events:PLAYER_ENTERING_WORLD()
 	self.updateAFK = true
 	if (UnitHasVehicleUI("player")) then
 		self.partyid = "vehicle"
-		self:SetAttribute("unit", "vehicle")
+		if (not InCombatLockdown()) then
+			self:SetAttribute("unit", "vehicle")
+		end
 		if (XPerl_ArcaneBar_SetUnit) then
 			XPerl_ArcaneBar_SetUnit(self.nameFrame, "vehicle")
 		end
 	else
 		self.partyid = "player"
-		self:SetAttribute("unit", "player")
+		if (not InCombatLockdown()) then
+			self:SetAttribute("unit", "player")
+		end
 		if (XPerl_ArcaneBar_SetUnit) then
 			XPerl_ArcaneBar_SetUnit(self.nameFrame, "player")
 		end
 	end
 
-	local events = {"UNIT_RAGE", "UNIT_MAXRAGE", "UNIT_MAXENERGY", "UNIT_MAXMANA", "UNIT_MAXRUNIC_POWER",
+	local events = {"UNIT_POWER", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_HEALTH_FREQUENT",
 			"UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_LEVEL", "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE",
-			"UNIT_SPELLMISS", "UNIT_FACTION", "UNIT_PORTRAIT_UPDATE", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
+			"UNIT_FACTION", "UNIT_PORTRAIT_UPDATE", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
 			"UNIT_SPELLCAST_SUCCEEDED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
 			"UNIT_SPELLCAST_SENT", "PLAYER_TALENT_UPDATE", "UPDATE_SHAPESHIFT_FORM"}
-
-	--XPerl_UnitEvents(self, XPerl_Player_Events, {"UNIT_SPELLMISS", "UNIT_FACTION", "UNIT_PORTRAIT_UPDATE",
-	--						"UNIT_FLAGS", "PLAYER_FLAGS_CHANGED", "UNIT_SPELLCAST_SUCCEEDED"})
-	--XPerl_RegisterBasics(self, XPerl_Player_Events)
 
 	for i,e in pairs(events) do
 		self:RegisterEvent(e)
@@ -705,29 +660,14 @@ function XPerl_Player_Events:PLAYER_ENTERING_WORLD()
 	XPerl_Player_UpdateDisplay(self)
 end
 
--- UNIT_COMBAT
-function XPerl_Player_Events:UNIT_COMBAT(...)
-	if (arg1 == self.partyid) then
-		if (pconf.hitIndicator and pconf.portrait) then
-			if (arg2 ~= "HEAL" or UnitHealth(self.partyid) < UnitHealthMax(self.partyid)) then
-				CombatFeedback_OnCombatEvent(self, ...)
-			end
-		end
-
-		if (arg2 == "HEAL") then
-			XPerl_Player_CombatFlash(self, elapsed, true, true)
-		elseif (arg4 and arg4 > 0) then
-			XPerl_Player_CombatFlash(self, elapsed, true)
-		end
+function XPerl_Player_Events:UNIT_COMBAT(action, modifier, amount, school)
+	if (pconf.hitIndicator and pconf.portrait and (action ~= "HEAL" or UnitHealth(self.partyid) < UnitHealthMax(self.partyid))) then
+		CombatFeedback_OnCombatEvent(self, action, modifier, amount, school)
 	end
-end
-
--- UNIT_SPELLMISS
-function XPerl_Player_Events:UNIT_SPELLMISS(...)
-	if (pconf.hitIndicator and pconf.portrait) then
-		if (arg1 == self.partyid) then
-			CombatFeedback_OnSpellMissEvent(self, ...)
-		end
+	if (action == "HEAL") then
+		XPerl_Player_CombatFlash(self, 0, true, true)
+	elseif (amount and amount > 0) then
+		XPerl_Player_CombatFlash(self, 0, true)
 	end
 end
 
@@ -755,8 +695,8 @@ function XPerl_Player_Events:VARIABLES_LOADED()
 	self.doubleCheckAFK = 2		-- Check during 2nd UPDATE_FACTION, which are the last guarenteed events to come after logging in
 	self:UnregisterEvent("VARIABLES_LOADED")
 
-	local events = {"PLAYER_ENTERING_WORLD", "PARTY_MEMBERS_CHANGED", "PARTY_LEADER_CHANGED",
-			"PARTY_LOOT_METHOD_CHANGED", "RAID_ROSTER_UPDATE", "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED",
+	local events = {"PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED",
+			"PARTY_LOOT_METHOD_CHANGED", "PLAYER_ROLES_ASSIGNED", "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED",
 			"PLAYER_REGEN_DISABLED", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_DEAD",
 			"UPDATE_FACTION", "UNIT_AURA", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
 			"UNIT_COMBAT"}
@@ -772,9 +712,9 @@ end
 function XPerl_Player_Events:PARTY_LOOT_METHOD_CHANGED()
 	XPerl_Player_UpdateLeader(self)
 end
-XPerl_Player_Events.PARTY_MEMBERS_CHANGED	= XPerl_Player_Events.PARTY_LOOT_METHOD_CHANGED
+XPerl_Player_Events.GROUP_ROSTER_UPDATE	= XPerl_Player_Events.PARTY_LOOT_METHOD_CHANGED
+XPerl_Player_Events.PLAYER_ROLES_ASSIGNED = XPerl_Player_Events.PARTY_LOOT_METHOD_CHANGED
 XPerl_Player_Events.PARTY_LEADER_CHANGED	= XPerl_Player_Events.PARTY_LOOT_METHOD_CHANGED
-XPerl_Player_Events.RAID_ROSTER_UPDATE		= XPerl_Player_Events.PARTY_LOOT_METHOD_CHANGED
 
 -- UNIT_HEALTH, UNIT_MAXHEALTH
 function XPerl_Player_Events:UNIT_HEALTH()
@@ -786,7 +726,7 @@ XPerl_Player_Events.PLAYER_DEAD    = XPerl_Player_Events.UNIT_HEALTH
 function XPerl_Player_Events:UNIT_SPELLCAST_SENT(spell, rank, targetName, castID)
 	if (pconf.energyTicker and spell and UnitPowerMax(self.partyid, 0) > 0) then
 		self.tickerPrevMana = UnitPower(self.partyid, 0)
-		self:UnregisterEvent("UNIT_MANA")
+		self.waitForManaReduction = nil
 	end
 end
 
@@ -806,36 +746,25 @@ function XPerl_Player_Events:UNIT_SPELLCAST_SUCCEEDED(spell, rank, castID)
 		self.tickerCastTime = GetTime()
 		if (not checkUsedMana(self)) then
 			self.waitForManaReduction = true
-			self:RegisterEvent("UNIT_MANA")
 		end
 	end
 end
 
--- UNIT_MANA
-function XPerl_Player_Events:UNIT_MANA()
+function XPerl_Player_Events:UNIT_POWER(power)
 	XPerl_Player_UpdateMana(self)
 
-	if (self.waitForManaReduction) then
+	if (self.waitForManaReduction and power == "MANA") then
 		checkUsedMana(self)
 
 		self.waitForManaReduction = nil
 		self.tickerPrevMana = nil
 		self.tickerCastTime = nil
-		self:UnregisterEvent("UNIT_MANA")
 	end
 end
 
--- UNIT_MAXMANA
-function XPerl_Player_Events:UNIT_MAXMANA()
-	XPerl_Player_UpdateMana(self)
-end
-
-XPerl_Player_Events.UNIT_RAGE			= XPerl_Player_Events.UNIT_MAXMANA
-XPerl_Player_Events.UNIT_MAXRAGE		= XPerl_Player_Events.UNIT_RAGE
-XPerl_Player_Events.UNIT_RUNIC_POWER	= XPerl_Player_Events.UNIT_MAXMANA
-XPerl_Player_Events.UNIT_MAXRUNIC_POWER	= XPerl_Player_Events.UNIT_RUNIC_POWER
-XPerl_Player_Events.UNIT_ENERGY			= XPerl_Player_Events.UNIT_MAXMANA
-XPerl_Player_Events.UNIT_MAXENERGY		= XPerl_Player_Events.UNIT_ENERGY
+XPerl_Player_Events.UNIT_MAXPOWER = XPerl_Player_Events.UNIT_POWER
+XPerl_Player_Events.UNIT_POWER_FREQUENT = XPerl_Player_Events.UNIT_POWER
+XPerl_Player_Events.UNIT_HEALTH_FREQUENT = XPerl_Player_Events.UNIT_HEALTH
 
 -- UNIT_DISPLAYPOWER
 function XPerl_Player_Events:UNIT_DISPLAYPOWER()
@@ -942,7 +871,8 @@ end
 
 -- UNIT_ENTERED_VEHICLE
 function XPerl_Player_Events:UNIT_ENTERED_VEHICLE(showVehicle)
-	if (showVehicle) then
+	XPerl_Player_SetupDK(self)
+	if (UnitHasVehicleUI("player")) then
 		self.partyid = "vehicle"
 		if (XPerl_ArcaneBar_SetUnit) then
 			XPerl_ArcaneBar_SetUnit(self.nameFrame, "vehicle")
@@ -956,6 +886,7 @@ end
 
 -- UNIT_EXITED_VEHICLE
 function XPerl_Player_Events:UNIT_EXITED_VEHICLE()
+	XPerl_Player_SetupDK(self)
 	if (self.partyid ~= "player") then
 		self.partyid = "player"
 		if (XPerl_ArcaneBar_SetUnit) then
@@ -985,6 +916,10 @@ end
 
 -- XPerl_Player_SetWidth
 function XPerl_Player_SetWidth(self)
+	if InCombatLockdown() then
+		XPerl_QueueOutOfCombat(XPerl_Player_SetWidth, self)
+		return
+	end
 
 	pconf.size.width = max(0, pconf.size.width or 0)
 	if (pconf.percent) then
@@ -1093,7 +1028,7 @@ local function MakeXPBars(self)
 end
 
 local function BreakFromFrameManager(frame)
-	if (frame.layoutParent) then
+	if (frame.layoutParent and frame.layoutParent.RemoveManagedFrame) then
 		frame.ignoreFramePositionManager = true
 		frame.layoutParent:RemoveManagedFrame(frame)
 	end
@@ -1101,6 +1036,10 @@ end
 
 -- XPerl_Player_SetTotems
 function XPerl_Player_SetTotems(self, ...)
+	if (InCombatLockdown()) then
+		XPerl_QueueOutOfCombat(XPerl_Player_SetTotems)
+		return
+	end
 	if (pconf.totems and pconf.totems.enable) then
 		TotemFrame:SetParent(XPerl_Player)
 		TotemFrame:ClearAllPoints()
@@ -1114,6 +1053,10 @@ end
 
 -- XPerl_Player_Set_Bits()
 function XPerl_Player_Set_Bits(self)
+	if (InCombatLockdown()) then
+		XPerl_QueueOutOfCombat(XPerl_Player_Set_Bits, self)
+		return
+	end
 	if (XPerl_ArcaneBar_RegisterFrame and not self.nameFrame.castBar) then
 		XPerl_ArcaneBar_RegisterFrame(self.nameFrame, UnitHasVehicleUI("player") and "vehicle" or "player")
 	end
@@ -1201,7 +1144,7 @@ function XPerl_Player_Set_Bits(self)
 
 	local absorbExtra = (XPerl_Absorb_LayoutExtra and XPerl_Absorb_LayoutExtra(self)) or 0
 	local portraitNatural
-	if (pconf.extendPortrait or (self.runes and pconf.showRunes and pconf.dockRunes or self.holyp)) then
+	if (pconf.extendPortrait or (self.runes and pconf.showRunes and pconf.dockRunes)) then
 		portraitNatural = 62 + (((pconf.xpBar or 0) + (pconf.repBar or 0)) * 10)
 	else
 		portraitNatural = 62
@@ -1239,6 +1182,7 @@ function XPerl_Player_Set_Bits(self)
 			BreakFromFrameManager(TotemFrame)
 			hooksecurefunc("TotemFrame_Update", XPerl_Player_SetTotems)
 		end
+		XPerl_Player_SetTotems()
 	end
 	
 	self:SetAlpha(conf.transparency.frame)
@@ -1260,265 +1204,72 @@ function XPerl_Player_Set_Bits(self)
 	UpdateAssignedRoles(self)
 end
 
--- XPerl_Player_InitWarlock
-function XPerl_Player_InitWarlock(self)
-	local myClass = select(2,UnitClass("player"))
-	
-	if myClass == "WARLOCK"  then
-		self.shards= CreateFrame("Frame", "XPerl_Runes", self)
-		
-		self.shards:SetMovable(true)
-		self.shards:RegisterForDrag("LeftButton")
-		self.shards:SetScript("OnDragStart",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StartMoving()
-				end
-			end)
-		self.shards:SetScript("OnDragStop",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StopMovingOrSizing()
-					XPerl_SavePosition(self)
-				end
-			end)
-
-		self.shards.unit = ShardBarFrame:GetParent().unit
-			
-		ShardBarFrame:SetParent(self.shards)
-		ShardBarFrame:ClearAllPoints()
-		ShardBarFrame:SetPoint("TOPLEFT", 3, 0)
-		ShardBarFrame:SetPoint("BOTTOMRIGHT", 15, 5)
-		ShardBarFrame:Show()
-				
-		self.shards:Show()
-		
-		self.shards:SetPoint("TOPLEFT", self.statsFrame, "BOTTOMLEFT", 5, 2)
-		self.shards:SetPoint("BOTTOMRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, -20)
-
+function InitClassPower(self)
+	local class = select(2, UnitClass("player"))
+	local bar
+	if (class == "DEATHKNIGHT") then
+		bar = RuneFrame
+	elseif (class == "MONK" and C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_CHI)) then
+		bar = MonkHarmonyBar
+	elseif (class == "PALADIN" and C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_HOLY_POWER)) then
+		bar = PaladinPowerBar
+	elseif (class == "DRUID" and C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_ECLIPSE)) then
+		bar = EclipseBarFrame
+	elseif (class == "PRIEST" and C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_SHADOW_ORBS)) then
+		bar = PriestBarFrame
+	elseif (class == "WARLOCK" and (C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_SOUL_SHARDS)
+			or C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_BURNING_EMBERS) or C_PlayerInfo.IsSpellPowerEnabled(SPELL_POWER_DEMONIC_FURY))) then
+		bar = WarlockPowerFrame
 	end
-	
-	XPerl_Player_InitWarlock = nil
+	if (not bar or bar.ignoreFramePositionManager) then return end
+	local parent = bar:GetParent()
+	if (parent ~= PlayerFrame and parent ~= UIParent and parent ~= bar.layoutParent) then return end
+
+	local frame = CreateFrame("Frame", "XPerl_Runes", self)
+	self.runes = frame
+	frame.unit = "player"
+	frame:SetMovable(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", function(self)
+		if (pconf and not pconf.dockRunes and not InCombatLockdown()) then
+			self:StartMoving()
+		end
+	end)
+	frame:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		XPerl_SavePosition(self)
+	end)
+	BreakFromFrameManager(bar)
+	bar:SetParent(frame)
+	bar:ClearAllPoints()
+	bar:SetPoint("CENTER", frame, "CENTER")
+	if (class == "DEATHKNIGHT" or class == "MONK") then
+		bar:Show()
+	end
 end
 
---XPerl_Player_InitPaladin
-function XPerl_Player_InitPaladin(self)
-	local myClass = select(2,UnitClass("player"))
-
-	if myClass == "PALADIN" then
-		self.holyp= CreateFrame("Frame", "XPerl_Runes", self)
-
-		self.holyp:SetMovable(true)
-		self.holyp:RegisterForDrag("LeftButton")
-		self.holyp:SetScript("OnDragStart",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StartMoving()
-				end
-			end)
-		self.holyp:SetScript("OnDragStop",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StopMovingOrSizing()
-					XPerl_SavePosition(self)
-				end
-			end)
-
-		self.holyp.unit = PaladinPowerBar:GetParent().unit
-		PaladinPowerBar:SetParent(self.holyp)
-		PaladinPowerBar:ClearAllPoints()
-		PaladinPowerBar:SetPoint("TOPLEFT", 3, 0)
-		PaladinPowerBar:SetPoint("BOTTOMLEFT", 15, 5)
-		PaladinPowerBar:Show()
-
-		self.holyp:Show()
-
-		self.holyp:SetPoint("TOPLEFT", self.statsFrame, "BOTTOMLEFT", 5, 2)
-		self.holyp:SetPoint("BOTTOMRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, -20) 
-	end
-
-	XPerl_Player_InitPaladin = nil
-end
-
---XPerl_Player_InitMoonkin
-function XPerl_Player_InitMoonkin(self)
-	local myClass = select(2,UnitClass("player"))
-
-	if (myClass == "DRUID") then
-		self.eclipse = CreateFrame("Frame", "XPerl_Runes", self)
-
-		self.eclipse:SetMovable(true)
-		self.eclipse:RegisterForDrag("LeftButton")
-		self.eclipse:SetScript("OnDragStart",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StartMoving()
-				end
-			end)
-		self.eclipse:SetScript("OnDragStop",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StopMovingOrSizing()
-					XPerl_SavePosition(self)
-				end
-			end)
-
-		self.eclipse.unit = EclipseBarFrame:GetParent().unit
-		EclipseBarFrame:SetParent(self.eclipse)
-		EclipseBarFrame:ClearAllPoints()
-		EclipseBarFrame:SetPoint("TOPLEFT", 3, 0)
-		EclipseBarFrame:SetPoint("BOTTOMLEFT", 15, 5)
-		EclipseBarFrame:Show()
-
-		if select(5, GetTalentTabInfo(1)) >= 31 then
-			self.eclipse:Show()
-		else
-			self.eclipse:Hide()
-		end
-
-		self.eclipse:SetPoint("TOPLEFT", self.statsFrame, "BOTTOMLEFT", 5, 2)
-		self.eclipse:SetPoint("BOTTOMRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, -35) 
-	end
-
-	XPerl_Player_InitMoonkin = nil
-end
-
--- XPerl_Player_InitDK
-function XPerl_Player_InitDK(self)
-	if (select(2, UnitClass("player")) == "DEATHKNIGHT") then
-		if (not RuneFrame or RuneFrame.ignoreFramePositionManager or (RuneFrame:GetParent() ~= UIParent and RuneFrame:GetParent() ~= RuneFrame.layoutParent) or not RuneFrame:IsShown()) then
-			-- Only hijack runes if not already done so by another mod
-			return
-		end
-
-		local p, f, r, x, y = RuneFrame:GetPoint(1)
-		if (not RuneFrame.layoutParent and (f ~= PlayerFrame or p ~= "TOP" or r ~= "BOTTOM")) then
-			-- More safety checking before we fudge it
-			return
-		end
-
-		self.runes = CreateFrame("Frame", "XPerl_Runes", self)
-		self.runes:SetPoint("TOPLEFT", self.portraitFrame, "BOTTOMLEFT", 0, 2)
-		self.runes:SetPoint("BOTTOMRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, -30)
-
-		self.runes:SetMovable(true)
-		self.runes:RegisterForDrag("LeftButton")
-		self.runes:SetScript("OnDragStart",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StartMoving()
-				end
-			end)
-		self.runes:SetScript("OnDragStop",
-			function(self)
-				if (not pconf.dockRunes) then
-					self:StopMovingOrSizing()
-					XPerl_SavePosition(self)
-				end
-			end)
-
-		local bgDef = {bgFile = "Interface\\Addons\\XPerl\\Images\\XPerl_FrameBack",
-				edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-				tile = true, tileSize = 32, edgeSize = 12,
-				insets = { left = 3, right = 3, top = 3, bottom = 3 }
-			}
-		self.runes:SetBackdrop(bgDef)
-		self.runes:SetBackdropColor(0, 0, 0, 0.8)
-		self.runes:SetBackdropBorderColor(1, 1, 1, 1)
-		self.runes.list = {}
-
-		BreakFromFrameManager(RuneFrame)
-		RuneFrame:SetParent(self.runes)
-		RuneFrame:ClearAllPoints()
-		RuneFrame:SetPoint("TOPLEFT", 5, -5)
-		RuneFrame:SetPoint("BOTTOMRIGHT", -5, 5)
-
-		-- If client is Cata 4.0 or later, use new code.
-		if select(4, _G.GetBuildInfo()) >= 40000 then
-				RuneButtonIndividual1:Hide()
-				RuneButtonIndividual2:Hide()
-				RuneButtonIndividual3:Hide()
-				RuneButtonIndividual4:Hide()
-				RuneButtonIndividual5:Hide()
-				RuneButtonIndividual6:Hide()
-		
-		else
-		-- Else use 3.x code instead, make sure it didn't display nothing on 3.x.
-			for i = 1,6 do
-				local rune = RuneFrame.runes[i]
-				if (rune) then
-					rune:Hide()
-				end
-			end
-			RuneFrame.runes = {}
-		end
-
-		local prev
-		local idSwitch = {1, 2, 5, 6, 3, 4}		-- Non sequential rune IDs.. gg
-		for i = 1,6 do
-			local rune = CreateFrame("Button", "XPerl_RuneButtonIndividual"..i, RuneFrame, "XPerl_RuneButtonIndividualTemplate")
-			self.runes.list[i] = rune
-			rune:EnableMouse(false)
-
-			-- god only knows why blizzard did this...
-			rune:SetID(idSwitch[i])
-
-			if (i > 1) then
-				rune:SetPoint("LEFT", prev, "RIGHT", 4 + ((i % 2) * 16), 0)
-			else
-				rune:SetPoint("LEFT", 10, 0)
-			end
-			prev = rune
-		end
-
-	end
-	
-	XPerl_Player_InitDK = nil
-end
-
--- XPerl_Player_SetupDK
 function XPerl_Player_SetupDK(self)
-	if (self.runes) then
-		if (not pconf or pconf.showRunes) then
-			self.runes:Show()
-
-			self.runes:ClearAllPoints()
-
-			if (not pconf or pconf.dockRunes) then
-				self.runes:SetPoint("TOPLEFT", self.portraitFrame, "BOTTOMLEFT", 0, 2)
-				self.runes:SetPoint("BOTTOMRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, -30)
-			else
-				self.runes:SetPoint("TOPLEFT", self.portraitFrame, "BOTTOMLEFT", 0, 2)
-				self.runes:SetWidth(214)
-				self.runes:SetHeight(32)
-				XPerl_RestorePosition(self.runes)
-			end
-
-			for i = 1,6 do
-				local rune = _G["XPerl_RuneButtonIndividual"..i]
-				self.runes.list[i] = rune
-				rune:ClearAllPoints()
-				rune:SetWidth(22)
-				rune:SetHeight(22)
-
-				if (self.runes:GetWidth() >= 200) then	-- pconf.portrait) then
-					if (i > 1) then
-						rune:SetPoint("LEFT", prev, "RIGHT", 4 + ((i % 2) * 16), 0)
-					else
-						rune:SetPoint("LEFT", 10, 0)
-					end
-				else
-					if (i > 1) then
-						rune:SetPoint("LEFT", prev, "RIGHT", 1 + ((i % 2) * 5), 0)
-					else
-						rune:SetPoint("LEFT", 1, 0)
-					end
-				end
-				prev = rune
-			end
-
-		else
-			self.runes:Hide()
-		end
+	local frame = self.runes
+	if (not frame) then return end
+	if (InCombatLockdown()) then
+		XPerl_QueueOutOfCombat(XPerl_Player_SetupDK, self)
+		return
 	end
+	if (pconf and not pconf.showRunes) then
+		frame:Hide()
+		return
+	end
+
+	frame:ClearAllPoints()
+	frame:SetHeight(32)
+	frame:EnableMouse(pconf and not pconf.dockRunes or false)
+	if (not pconf or pconf.dockRunes) then
+		frame:SetPoint("TOPLEFT", self.portraitFrame, "BOTTOMLEFT", 0, 2)
+		frame:SetPoint("TOPRIGHT", self.statsFrame, "BOTTOMRIGHT", 0, 2)
+	else
+		frame:SetPoint("TOPLEFT", self.portraitFrame, "BOTTOMLEFT", 0, 2)
+		frame:SetWidth(214)
+		XPerl_RestorePosition(frame)
+	end
+	frame:SetShown(not UnitHasVehicleUI("player"))
 end

@@ -20,8 +20,7 @@ function XPerl_Assists_OnLoad(self)
 
 	self:RegisterEvent("VARIABLES_LOADED")
 	self:RegisterEvent("UNIT_TARGET")
-	self:RegisterEvent("RAID_ROSTER_UPDATE")
-	self:RegisterEvent("PARTY_MEMBERS_CHANGED")
+	self:RegisterEvent("GROUP_ROSTER_UPDATE")
 	self:RegisterEvent("PLAYER_TARGET_CHANGED")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
 	self:RegisterEvent("PLAYER_DEAD")
@@ -262,10 +261,10 @@ end
 local function MakeFriendlyUnitList()
 
 	local start, prefix, total
-	if (GetNumRaidMembers() > 0) then
-		start, prefix, total = 1, "raid", GetNumRaidMembers()
+	if (XPerl_RaidCount() > 0) then
+		start, prefix, total = 1, "raid", XPerl_RaidCount()
 	else
-		start, prefix, total = 0, "party", GetNumPartyMembers()
+		start, prefix, total = 0, "party", GetNumSubgroupMembers()
 	end
 
 	--friendlyUnitList = {"player", "pet"}
@@ -317,7 +316,7 @@ function XPerl_Assists_OnEvent(self, event, unit)
 		end
 		XPerlAssistPin:SetButtonTex()
 
-	elseif (event == "RAID_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED") then
+	elseif (event == "GROUP_ROSTER_UPDATE") then
 		MakeFriendlyUnitList()
 		doUpdate = true
 
@@ -425,7 +424,7 @@ local function XPerl_AddEnemy(anyEnemy, FoundEnemy, name)
 	return false
 end
 
-local HealerClasses = {PRIEST = true, SHAMAN = true, PALADIN = true, DRUID = true}
+local HealerClasses = {PRIEST = true, SHAMAN = true, PALADIN = true, DRUID = true, MONK = true}
 
 -- XPerl_UpdateAssists
 function XPerl_UpdateAssists()
@@ -542,7 +541,7 @@ function XPerl_UpdateAssists()
 		end
 	end
 
-	if (GetNumPartyMembers() == 0 and GetNumRaidMembers() == 0) then
+	if (GetNumSubgroupMembers() == 0 and XPerl_RaidCount() == 0) then
 		-- Don't show it if we're on our own... we know we have aggro..
 		playerAggro, petAggro = false, false
 	end

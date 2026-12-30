@@ -14,8 +14,9 @@ local new, del, copy = XPerl_GetReusableTable, XPerl_FreeTable, XPerl_CopyTable
 local mod = CreateFrame("Frame", "XPerl_UsageFrame")
 mod:RegisterEvent("PLAYER_ENTERING_WORLD")
 mod:RegisterEvent("CHAT_MSG_ADDON")
-mod:RegisterEvent("RAID_ROSTER_UPDATE")
-mod:RegisterEvent("PARTY_MEMBERS_CHANGED")
+mod:RegisterEvent("GROUP_ROSTER_UPDATE")
+RegisterAddonMessagePrefix(XPERL_COMMS_PREFIX)
+RegisterAddonMessagePrefix("CTRA")
 
 local function modOnEvent(self, event, ...)
 	local f = mod[event]
@@ -288,27 +289,20 @@ function mod:PLAYER_ENTERING_WORLD()
 	end
 end
 
--- RAID_ROSTER_UPDATE
-function mod:RAID_ROSTER_UPDATE()
-	if (GetNumRaidMembers() > 0) then
-		if (not self.inRaid) then
-			self.inRaid = true
-			self:SendModules()
-		end
-	else
-		self.inRaid = nil
+function mod:GROUP_ROSTER_UPDATE()
+	local channel
+	if (IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) then
+		channel = "INSTANCE_CHAT"
+	elseif (IsInRaid()) then
+		channel = "RAID"
+	elseif (IsInGroup()) then
+		channel = "PARTY"
 	end
-end
-
--- PARTY_MEMBERS_CHANGED
-function mod:PARTY_MEMBERS_CHANGED()
-	if (GetNumPartyMembers() > 0) then
-		if (not self.inParty and not self.inRaid) then
-			self.inParty = true
-			self:SendModules("PARTY")			-- Let other X-Perl users know which version we're running
+	if (channel ~= self.groupChannel) then
+		self.groupChannel = channel
+		if (channel) then
+			self:SendModules(channel)
 		end
-	else
-		self.inParty = nil
 	end
 end
 
@@ -336,26 +330,16 @@ local xpModList = {"XPerl", "XPerl_Player", "XPerl_PlayerPet", "XPerl_Target", "
 mod.throttle = {}
 function mod:SendModules(chan, target)
 	if (not chan) then
-		if (GetNumRaidMembers() > 0) then
-			if (select(2, IsInInstance()) == "pvp") then
-				chan = "BATTLEGROUND"
-			else
-				chan = "RAID"
-			end
-		elseif (GetNumPartyMembers() > 0) then
+		if (IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) then
+			chan = "INSTANCE_CHAT"
+		elseif (IsInRaid()) then
+			chan = "RAID"
+		elseif (IsInGroup()) then
 			chan = "PARTY"
 		end
 	end
 
 	if (chan) then
-		if (chan == "PARTY" or chan == "RAID") then
-			-- Cope with WoW 3.2 bug which says party members exist, when in BGs in fake raid
-			local instance, pvp = IsInInstance()
-			if (pvp == "arena" or pvp == "pvp") then
-				return
-			end
-		end
-
 		if (chan == "WHISPER") then
 			local t = self.throttle[target]
 			if (t and time() < t + 15) then

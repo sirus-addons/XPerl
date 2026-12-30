@@ -16,12 +16,11 @@
 			<OnShow function="XPerl_Unit_UpdatePortrait"/>
 			<OnDragStart>
 				if (XPerlLocked == 0) then
-					self:StartMoving()
+					XPerl_StartMoving(self)
 				end
 			</OnDragStart>
 			<OnDragStop>
-				self:StopMovingOrSizing()
-				XPerl_SavePosition(self)
+				XPerl_StopMoving(self)
 			</OnDragStop>
 			<OnHide>
 				if (XPerlDB.target.sound) then
@@ -44,12 +43,11 @@
 					</OnLoad>
 					<OnDragStart>
 						if (XPerlLocked == 0) then
-							self:GetParent():StartMoving()
+							XPerl_StartMoving(self:GetParent())
 						end
 					</OnDragStart>
 					<OnDragStop>
-						self:GetParent():StopMovingOrSizing()
-						XPerl_SavePosition(self:GetParent())
+						XPerl_StopMoving(self:GetParent())
 					</OnDragStop>
 				</Scripts>
 				<Size>

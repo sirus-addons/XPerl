@@ -16,6 +16,11 @@ local function XPerl_SlashHandler(msg)
 		return
 	end
 
+	if InCombatLockdown() and (args[1] == XPERL_CMD_LOCK or args[1] == XPERL_CMD_UNLOCK) then
+		XPerl_Notice(ERR_NOT_IN_COMBAT)
+		return
+	end
+
 	if (args[1] == nil or args[1] == XPERL_CMD_MENU or args[1] == XPERL_CMD_OPTIONS) then
 		XPerl_UnlockFrames()
 
@@ -41,7 +46,7 @@ local function XPerl_SlashHandler(msg)
 		if (args[2] == XPERL_CMD_LIST) then
 			local current
 			XPerl_Notice(XPERL_CONFIG_LIST)
-			for realmName,realmList in pairs(XPerlConfigNew) do
+			for realmName,realmList in pairs(XPerlConfigNew or {}) do
 				if (type(realmList) == "table" and realmName ~= "global" and realmName ~= "savedPositions" and realmName ~= "profiles") then
 					for playerName, realmSettings in pairs(realmList) do
 						if (strlower(realmName) == strlower(GetRealmName()) and strlower(playerName) == myName) then
@@ -61,7 +66,7 @@ local function XPerl_SlashHandler(msg)
 
 				if (strlower(args[3]) ~= strlower(GetRealmName()) and strlower(args[4]) ~= strlower(UnitName("player"))) then
 
-					for realmName,realmList in pairs(XPerlConfigNew) do
+					for realmName,realmList in pairs(XPerlConfigNew or {}) do
 						if (strlower(realmName) == strlower(args[3]) and type(realmList) == "table" and realmName ~= "global" and realmName ~= "savedPositions" and realmName ~= "profiles") then
 							for playerName, realmSettings in pairs(realmList) do
 								if (strlower(playerName) == strlower(args[4])) then

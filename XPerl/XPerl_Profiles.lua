@@ -18,7 +18,7 @@ local POSITION_FRAMES = {
 	"XPerl_Party_Anchor",
 	"XPerl_Raid_Title1", "XPerl_Raid_Title2", "XPerl_Raid_Title3", "XPerl_Raid_Title4",
 	"XPerl_Raid_Title5", "XPerl_Raid_Title6", "XPerl_Raid_Title7", "XPerl_Raid_Title8",
-	"XPerl_Raid_Title9", "XPerl_Raid_Title10", "XPerl_Raid_TitlePets",
+	"XPerl_Raid_Title9", "XPerl_Raid_Title10", "XPerl_Raid_Title11", "XPerl_Raid_TitlePets",
 	"XPerl_RaidMonitor_Anchor", "XPerl_MTList_Anchor", "XPerl_Assists_FrameAnchor",
 	"XPerl_AggroAnchor", "XPerl_AdminFrameAnchor", "XPerl_CheckAnchor",
 }
@@ -132,6 +132,7 @@ local function MigrateProfiles()
 end
 
 local function GetCharMeta(create)
+	if not XPerlConfigNew then return end
 	MigrateProfiles()
 	local realm, player = GetRealmPlayer()
 	local root = XPerlConfigNew.profiles
@@ -238,7 +239,7 @@ local function CopyRaidClass(class)
 	if (not class) then
 		return copy
 	end
-	for i = 1, 10 do
+	for i = 1, XPerl_RaidClassCount do
 		if (class[i]) then
 			copy[i] = {
 				enable = class[i].enable,
@@ -274,15 +275,15 @@ function XPerl_Profiles_Capture()
 		snapshot.raid.scale = XPerlDB.raid.scale
 		snapshot.raid.spacing = XPerlDB.raid.spacing
 		snapshot.raid.anchor = XPerlDB.raid.anchor
-		snapshot.raid.sortByClass = XPerlDB.raid.sortByClass or XPerlDB.sortByClass
-		snapshot.raid.sortAlpha = XPerlDB.raid.sortAlpha
+		snapshot.raid.sortByClass = XPerlDB.raid.sortByClass or false
+		snapshot.raid.sortAlpha = XPerlDB.raid.sortAlpha or false
 		snapshot.raid.group = CopyRaidGroup(XPerlDB.raid.group)
 		snapshot.raid.class = CopyRaidClass(XPerlDB.raid.class)
 	end
 
 	if (XPerlDB.party) then
 		snapshot.party.scale = XPerlDB.party.scale
-		snapshot.party.smallRaid = XPerlDB.party.smallRaid
+		snapshot.party.smallRaid = XPerlDB.party.smallRaid or false
 	end
 
 	if (XPerl_Absorb_EnsureConfig) then
@@ -321,20 +322,10 @@ local function ApplyRaidClass(target, source)
 	if (not target or not source) then
 		return
 	end
-	if (not target.class) then
-		target.class = {}
-	end
-	for i = 1, 10 do
-		if (source[i]) then
-			if (not target.class[i]) then
-				target.class[i] = {}
-			end
-			target.class[i].enable = source[i].enable
-			if (source[i].name) then
-				target.class[i].name = source[i].name
-			end
-		end
-	end
+	local copy = CopyRaidClass(source)
+	if (not next(copy)) then return end
+	target.class = copy
+	XPerl_NormalizeRaidClasses(target)
 end
 
 local function ApplyRaidSettings(raidSnap)
