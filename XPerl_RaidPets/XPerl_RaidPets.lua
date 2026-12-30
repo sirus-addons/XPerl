@@ -342,7 +342,16 @@ local function SetMainHeaderAttributes(self)
 
 	if (rconf.enable and not InCombatLockdown() and not self:GetAttribute("child40")) then
 		self:SetAttribute("startingIndex", -39)
-		SecureGroupPetHeader_Update(self)
+		-- Let the secure OnShow handler populate buttons without tainting shared header state.
+		local titleShown = titleFrame:IsShown()
+		if not titleShown then
+			titleFrame:Show()
+		end
+		self:Show()
+		self:Hide()
+		if not titleShown then
+			titleFrame:Hide()
+		end
 		self:SetAttribute("startingIndex", 1)
 	end
 end
