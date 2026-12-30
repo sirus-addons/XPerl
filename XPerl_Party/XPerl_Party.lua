@@ -696,6 +696,11 @@ local function XPerl_Party_TargetUpdateHealth(self)
 	tf.lastHP, tf.lastHPMax = hp, hpMax
 	tf.lastUpdate = GetTime()
 
+	-- A target can disappear before its frame hides. Cache the raw values for polling.
+	if hpMax <= 0 then
+		hp, hpMax = 0, 1
+	end
+
 	tf.healthBar:SetMinMaxValues(0, hpMax)
 	tf.healthBar:SetValue(hp)
 	tf.healthBar.text:SetFormattedText(percD, 100 * hp / hpMax)	-- XPerl_Percent[floor(100 * hp / hpMax)])
